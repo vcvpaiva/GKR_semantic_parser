@@ -7,7 +7,7 @@ from .graph import GraphLabels, RoleEdge, SemanticEdge, SemanticNode, SemGraph, 
     SkolemNodeContent, TermNode, TermNodeContent
 from .semantic_graph import SemanticGraph
 
-SPECIFIERS = ["a", "an", "many", "few", "much", "little", "most", "some", "several", "all", "every"]
+SPECIFIERS = ["a", "an", "the", "many", "few", "much", "little", "most", "some", "several", "all", "every"]
 
 
 def _stem_of_label(label: str) -> str:
@@ -86,7 +86,7 @@ class RolesMapper:
                 self.clausal_coord = False
                 self.verb_coord = False
                 self.coord = False
-                self._integrate_all_roles()
+                self.integrate_all_roles()
                 break
             self.passive = False
             self.clausal_coord = False

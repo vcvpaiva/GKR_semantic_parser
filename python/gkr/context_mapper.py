@@ -1,0 +1,613 @@
+"""Port of ``sem.mapper.ContextMapper``: builds the context graph (negation, modals,
+implicatives, coordination, clausal embeddings, imperatives and interrogatives)."""
+from __future__ import annotations
+
+import os
+from typing import Dict, List, Optional
+
+from .graph import (ContextHeadEdge, ContextNode, ContextNodeContent, GraphLabels, SemanticNode,
+                    SkolemNode, SkolemNodeContent, TermNode)
+from .semantic_graph import SemanticGraph
+
+MODALS = ["might", "should", "must", "may", "can", "could", "ought", "need", "would"]
+NEGS = ["not", "no", "n't", "none", "never", "neither"]
+INTERR_VERBS = ["ask", "wonder", "inquire", "query"]
+_IMPLICATIVES_FILE = os.path.join(os.path.dirname(__file__), "resources", "implicatives3.txt")
+_IMPL_CACHE: Optional[Dict[str, str]] = None
+
+
+def load_implicatives(path: str = _IMPLICATIVES_FILE) -> Dict[str, str]:
+    """Reads ``implicatives3.txt`` into a map ``word_complement -> signature``."""
+    impl: Dict[str, str] = {}
+    with open(path, encoding="utf-8") as fh:
+        for line in fh:
+            line = line.rstrip("\n")
+            if line.startswith("#") or "=" not in line:
+                continue
+            sign = line[:line.rfind("_")]
+            words = line[line.find("= ") + 2:]
+            comple = line[line.rfind("_"):line.find("=") - 1]
+            for word in words.split(" "):
+                impl[word.replace(",", "") + comple] = sign
+    return impl
+
+
+def _first(items):
+    for i in items:
+        return i
+    raise LookupError("expected a non-empty collection")
+
+
+def _ctx_word(label: str) -> str:
+    """``label.substring(4, label.indexOf("_"))`` of the Java code."""
+    i = label.find("_")
+    return label[4:i] if i >= 4 else ""
+
+
+class ContextMapper:
+    def __init__(self, graph: SemanticGraph, verbal_forms: List[str], interrogative: bool):
+        global _IMPL_CACHE
+        self.verbal_forms = verbal_forms
+        self.graph = graph
+        self.dep_graph = graph.dependency_graph
+        self.neg_ctxs: Dict[SemanticNode, SemanticNode] = {}
+        self.coord_ctxs: Dict[SemanticNode, str] = {}
+        self.coord = False
+        self.verb_coord = False
+        self.clausal_coord = False
+        self.disjunction = False
+        self.impl_ctxs: Dict[SemanticNode, str] = {}
+        self.traversed_neighbors: List[SemanticNode] = []
+        self.interrogative = interrogative
+        self.modals = MODALS
+        self.negs = NEGS
+        if _IMPL_CACHE is None:
+            _IMPL_CACHE = load_implicatives()
+        self.map_of_impl = _IMPL_CACHE
+
+    # ------------------------------------------------------------------
+    def integrate_all_contexts(self) -> None:
+        g = self.graph
+        self._integrate_implicative_contexts()
+        self._integrate_clausal_contexts()
+        self._integrate_coordinating_contexts()
+        self._integrate_negative_contexts()
+        self._integrate_modal_contexts()
+        if not self.coord:
+            self._check_for_post_integration_mistakes()
+        con = g.context_graph
+        pred_node = None
+        for node in g.role_graph.get_nodes():
+            if not g.role_graph.get_in_neighbors(node):
+                found = any(c is node or c.label == f"ctx({node.label})" for c in con.get_nodes())
+                if not found:
+                    self._add_self_context(node, True)
+            else:
+                for ed in g.role_graph.get_in_edges(node):
+                    if ed.label == "rstr":
+                        pred_node = g.get_start_node(ed)
+                        break
+        if con.is_empty() and pred_node is not None:
+            self._add_self_context(pred_node, True)
+        self._integrate_imperative_contexts()
+        self._integrate_interrogative_contexts()
+        no_of_tops = 0
+        list_of_tops: List[SemanticNode] = []
+        first_top = None
+        for c in con.get_nodes():
+            if not con.get_in_edges(c):
+                no_of_tops += 1
+                if no_of_tops > 1:
+                    for edge in con.get_edges(c):
+                        g.add_context_edge(ContextHeadEdge(edge.label), first_top, g.get_finish_node(edge))
+                    list_of_tops.append(c)
+                    continue
+                c.label = "top"
+                first_top = c
+        for t in list_of_tops:
+            g.remove_context_node(t)
+
+    def _check_for_post_integration_mistakes(self) -> None:
+        g = self.graph
+        con = g.context_graph
+        node_labels: Dict[str, SemanticNode] = {}
+        same_nodes: List[List[SemanticNode]] = []
+        for c in con.get_nodes():
+            if c.label not in node_labels:
+                node_labels[c.label] = c
+            else:
+                same_nodes.append([c, node_labels[c.label]])
+        if not same_nodes:
+            return
+        top = connector = node_to_embed = None
+        nodes_to_remove: List[SemanticNode] = []
+        edges_to_remove = []
+        map_with_negations: Dict[SemanticNode, List[str]] = {}
+        for pair in same_nodes:
+            for node in pair:
+                if not con.get_in_neighbors(node):
+                    node_to_embed = node
+                    continue
+                for ctx in con.get_in_neighbors(node):
+                    if "negation" in ctx.label:
+                        map_with_negations[ctx] = [_first(con.get_edges(ctx, node)).label, node.label]
+                        continue
+                    ctx_head = self._get_head_of_context(ctx)
+                    node_head = self._get_head_of_context(node)
+                    word = _ctx_word(ctx.label)
+                    if (ctx_head in self.impl_ctxs or (node_head in self.impl_ctxs and word in self.negs)
+                            or word in self.modals):
+                        top = ctx
+                        connector = _first(con.get_edges(ctx, node))
+                        for out in con.get_out_edges(node):
+                            if out.label != "ctx_hd":
+                                nodes_to_remove.append(g.get_finish_node(out))
+                        edges_to_remove.extend(con.get_out_edges(node))
+                        nodes_to_remove.append(node)
+                        edges_to_remove.append(connector)
+                    else:
+                        node_to_embed = ctx
+            if connector is not None:
+                g.add_context_edge(ContextHeadEdge(connector.label), top, node_to_embed)
+        for n in nodes_to_remove:
+            g.remove_context_node(n)
+        for e in edges_to_remove:
+            g.remove_context_edge(e)
+        for neg_node, (label, finish_label) in map_with_negations.items():
+            finish = None
+            for n in con.get_nodes():
+                if n.label == finish_label:
+                    finish = n
+            g.add_context_edge(ContextHeadEdge(label), neg_node, finish)
+        to_remove = None
+        for n in con.get_nodes():
+            if n.label == "negation":
+                child = _first(con.get_out_neighbors(n))
+                instan = _first(con.get_edges(n, child))
+                g.remove_context_edge(instan)
+                parent_of_child = _first(con.get_in_neighbors(child))
+                parent_of_parent = _first(con.get_in_neighbors(parent_of_child))
+                g.add_context_edge(ContextHeadEdge(instan.label), parent_of_parent, child)
+                to_remove = n
+        if to_remove is not None:
+            g.remove_context_node(to_remove)
+
+    # ------------------------------------------------------------------
+    def _integrate_imperative_contexts(self) -> None:
+        g = self.graph
+        con = g.context_graph
+        top_node = None
+        for edge in g.role_graph.get_edges():
+            if edge.label == "sem_subj" and "you_0" in g.role_graph.get_end_node(edge).label:
+                for c in con.get_nodes():
+                    if not con.get_in_edges(c):
+                        top_node = c
+            g.add_context_edge(ContextHeadEdge(GraphLabels.IMPERATIVE),
+                               ContextNode("ctx(imperative)", ContextNodeContent()), top_node)
+
+    def _integrate_interrogative_contexts(self) -> None:
+        g = self.graph
+        con = g.context_graph
+        rg = g.role_graph
+        ctx_finish = ctx_start = None
+        for r in rg.get_nodes():
+            if isinstance(r, SkolemNode) and not self.interrogative and r.content.stem in INTERR_VERBS:
+                child = None
+                for e in rg.get_out_edges(r):
+                    if e.label in ("sem_comp", "sem_xcomp"):
+                        child = g.get_finish_node(e)
+                if child is not None:
+                    if not con.contains_node(child):
+                        ctx_finish = self._add_self_context(child, True)
+                    else:
+                        ctx_finish = _first(con.get_in_neighbors(child))
+                ctx_start = self._add_self_context(r, True)
+                self.interrogative = True
+        if self.interrogative:
+            if ctx_finish is None:
+                for c in con.get_nodes():
+                    if not con.get_in_edges(c):
+                        ctx_finish = c
+            if ctx_start is None:
+                ctx_start = ContextNode("ctx(interrogative)", ContextNodeContent())
+            g.add_context_edge(ContextHeadEdge(GraphLabels.INTERROGATIVE), ctx_start, ctx_finish)
+
+    def _integrate_modal_contexts(self) -> None:
+        g = self.graph
+        con = g.context_graph
+        for node in self.dep_graph.get_nodes():
+            stem = node.content.stem
+            if stem not in self.modals:
+                continue
+            modal_node = self._add_self_context(node, False)
+            ins = self.dep_graph.get_in_neighbors(node)
+            if not ins:
+                continue
+            head = ins[0]
+            neg_modal_node = None
+            for k, v in self.neg_ctxs.items():
+                if v is head:
+                    neg_modal_node = k
+            if not self.neg_ctxs or neg_modal_node is None:
+                head_node = self._add_self_context(head, True)
+                g.add_context_edge(ContextHeadEdge(stem), modal_node, head_node)
+                head.content.context = head_node.label
+            elif stem in ("can", "could", "may", "need", "would"):
+                head_node = None
+                for s_node in con.get_out_neighbors(neg_modal_node):
+                    for s_edge in con.get_edges(s_node):
+                        if s_edge.label == "antiveridical":
+                            head_node = con.get_end_node(s_edge)
+                            con.remove_edge(s_edge)
+                g.add_context_edge(ContextHeadEdge(stem), modal_node, head_node)
+                g.add_context_edge(ContextHeadEdge(GraphLabels.ANTIVER), neg_modal_node, modal_node)
+                if head_node is not None:
+                    head.content.context = head_node.label
+                node.content.context = modal_node.label
+            else:
+                g.add_context_edge(ContextHeadEdge(stem), modal_node, neg_modal_node)
+                for s in con.get_out_edges(neg_modal_node):
+                    if s.label == "ctx_hd":
+                        neg = g.get_finish_node(s)
+                        if isinstance(neg.content, SkolemNodeContent):
+                            neg.content.context = neg_modal_node.label
+                    elif s.label == "antiveridical":
+                        head.content.context = g.get_finish_node(s).label
+
+    # -- negation ---------------------------------------------------------
+    def _integrate_negative_contexts(self) -> None:
+        for node in self.dep_graph.get_nodes():
+            stem = node.content.stem
+            if stem in ("not", "n't", "none", "never", "neither"):
+                self._integrate_not_contexts(node)
+            elif stem == "no":
+                self._integrate_no_contexts(node)
+            elif stem in ("nobody", "nothing", "noone"):
+                self._integrate_nobody_contexts(node)
+
+    def _negated_head(self, dep_head, neg_on_copula: bool, fallback):
+        if dep_head.content.pos_tag not in self.verbal_forms and not neg_on_copula:
+            return _first(self.dep_graph.get_in_neighbors(dep_head))
+        return fallback
+
+    def _verbal_coord_ctx_head(self, dep_head, neg_node):
+        con = self.graph.context_graph
+        if self.disjunction:
+            ctx_of_dep_head = _first(con.get_in_neighbors(dep_head))
+            ctx_head = _first(con.get_in_neighbors(ctx_of_dep_head))
+            if self.clausal_coord:
+                self._move_or_edge(ctx_head, neg_node)
+            return ctx_head
+        return _first(con.get_in_neighbors(dep_head))
+
+    def _move_or_edge(self, ctx_head, neg_node) -> None:
+        g = self.graph
+        or_edge = _first(g.context_graph.get_in_edges(ctx_head))
+        top = g.get_start_node(or_edge)
+        g.remove_context_edge(or_edge)
+        g.add_context_edge(ContextHeadEdge(GraphLabels.OR), top, neg_node)
+
+    def _integrate_not_contexts(self, node) -> None:
+        g = self.graph
+        dep_head = _first(self.dep_graph.get_in_neighbors(node))
+        neg_on_copula = any(e.label == "cop" for e in self.dep_graph.get_out_edges(dep_head))
+        kind = self.coord_ctxs.get(dep_head)
+        if kind == "verbal":
+            head = _first(g.role_graph.get_in_neighbors(dep_head))
+            neg_node = self._add_self_context(node, False)
+            ctx_head = self._verbal_coord_ctx_head(dep_head, neg_node)
+        elif (kind is not None and kind != "verbal") or self.coord:
+            neg_node = self._add_self_context(node, False)
+            if self.disjunction and kind == "clausal":
+                head = None
+                ctx_head = _first(g.context_graph.get_in_neighbors(dep_head))
+                self._move_or_edge(ctx_head, neg_node)
+            else:
+                head = self._negated_head(dep_head, neg_on_copula,
+                                          _first(self.dep_graph.get_in_neighbors(node)))
+                ctx_head = self._add_self_context(head, True)
+        else:
+            neg_node = self._add_self_context(node, False)
+            head = self._negated_head(dep_head, neg_on_copula, dep_head)
+            ctx_head = self._add_self_context(head, True)
+        g.add_context_edge(ContextHeadEdge(GraphLabels.ANTIVER), neg_node, ctx_head)
+        self.neg_ctxs[neg_node] = head
+        if isinstance(head, SkolemNode):
+            head.content.context = ctx_head.label
+        if head is not None:
+            self._set_contexts_recursively(head, head)
+
+    def _integrate_no_contexts(self, node) -> None:
+        g = self.graph
+        con = g.context_graph
+        head = _first(self.dep_graph.get_in_neighbors(node))
+        head_of_head = _first(self.dep_graph.get_in_neighbors(head))
+        kind = self.coord_ctxs.get(head_of_head)
+        if kind == "verbal":
+            neg_node = self._add_self_context(node, False)
+            ctx_head = self._verbal_coord_ctx_head(head_of_head, neg_node)
+            for child in g.get_out_neighbors(ctx_head):
+                if isinstance(child, SkolemNode):
+                    child.content.context = ctx_head.label
+                self._set_contexts_recursively(child, child)
+        elif (kind is not None and kind != "verbal") or self.coord:
+            neg_node = self._add_self_context(node, False)
+            if self.disjunction and kind == "clausal":
+                ctx_head = _first(con.get_in_neighbors(head_of_head))
+                self._move_or_edge(ctx_head, neg_node)
+            else:
+                head = _first(self.dep_graph.get_in_neighbors(node))
+                ctx_head = self._add_self_context(head_of_head, True)
+        else:
+            neg_node = self._add_self_context(node, False)
+            head = _first(self.dep_graph.get_in_neighbors(node))
+            ctx_head = self._add_self_context(head_of_head, True)
+        g.add_context_edge(ContextHeadEdge(GraphLabels.ANTIVER), neg_node, ctx_head)
+        g.add_context_edge(ContextHeadEdge(GraphLabels.VER), ctx_head, head)
+        if isinstance(head, SkolemNode):
+            head.content.context = ctx_head.label
+        self._set_contexts_recursively(head, head)
+        self.neg_ctxs[neg_node] = head_of_head
+        if isinstance(head_of_head, SkolemNode):
+            head_of_head.content.context = ctx_head.label
+        self._set_contexts_recursively(head_of_head, head_of_head)
+        if self.coord:
+            comb_head = _first(g.role_graph.get_in_neighbors(head))
+            for child in g.role_graph.get_out_neighbors(comb_head):
+                if isinstance(child, SkolemNode) and child is not head:
+                    child.content.context = ctx_head.label
+                    g.add_context_edge(ContextHeadEdge(GraphLabels.VER), ctx_head, child)
+                self._set_contexts_recursively(child, child)
+
+    def _integrate_nobody_contexts(self, node) -> None:
+        g = self.graph
+        con = g.context_graph
+        dep_head = _first(self.dep_graph.get_in_neighbors(node))
+        kind = self.coord_ctxs.get(dep_head)
+        head = None
+        if kind == "verbal":
+            head = _first(g.role_graph.get_in_neighbors(dep_head))
+            neg_node = self._add_self_context(node, False)
+            ctx_head = self._verbal_coord_ctx_head(dep_head, neg_node)
+        elif (kind is not None and kind != "verbal") or self.coord:
+            neg_node = self._add_self_context(node, False)
+            if self.disjunction and kind == "clausal":
+                ctx_head = _first(con.get_in_neighbors(dep_head))
+                self._move_or_edge(ctx_head, neg_node)
+            else:
+                head = _first(self.dep_graph.get_in_neighbors(node))
+                ctx_head = self._add_self_context(head, True)
+        else:
+            neg_node = self._add_self_context(node, False)
+            head = _first(self.dep_graph.get_in_neighbors(node))
+            ctx_head = self._add_self_context(head, True)
+        g.add_context_edge(ContextHeadEdge(GraphLabels.ANTIVER), neg_node, ctx_head)
+        stem = node.content.stem
+        finish = None
+        if stem in ("nobody", "nothing"):
+            word = "person" if stem == "nobody" else "thing"
+            pos = node.content.position * -1
+            content = SkolemNodeContent(surface=word, stem=word, pos_tag="NN", part_of_speech="NN",
+                                        position=pos, derived=False, skolem=f"{word}_{pos}")
+            finish = SkolemNode(content.skolem, content)
+        if finish is not None:
+            g.add_context_edge(ContextHeadEdge(GraphLabels.VER), ctx_head, finish)
+            finish.content.context = ctx_head.label
+            self._set_contexts_recursively(finish, finish)
+        self.neg_ctxs[neg_node] = head
+        if isinstance(head, SkolemNode):
+            head.content.context = ctx_head.label
+        if head is not None:
+            self._set_contexts_recursively(head, head)
+
+    # -- helpers -----------------------------------------------------------
+    def _add_self_context(self, node, is_concept: bool):
+        start = ContextNode(f"ctx({node.label})", ContextNodeContent())
+        pos = node.content.part_of_speech if isinstance(node, SkolemNode) else ""
+        for c in self.graph.context_graph.get_nodes():
+            if start.label == c.label and pos not in self.verbal_forms:
+                start = c
+        if is_concept:
+            self.graph.add_context_edge(ContextHeadEdge(GraphLabels.CONTEXT_HEAD), start, node)
+        return start
+
+    def _set_contexts_recursively(self, first_parent, parent) -> None:
+        g = self.graph
+        for neighbor in g.role_graph.get_out_neighbors(parent):
+            if neighbor in self.traversed_neighbors:
+                continue
+            if isinstance(neighbor, SkolemNode):
+                if (not g.context_graph.contains_node(neighbor)
+                        and neighbor.content.pos_tag in self.verbal_forms):
+                    ins = g.context_graph.get_in_neighbors(first_parent)
+                    if ins:
+                        neighbor.content.context = ins[0].label
+            self.traversed_neighbors.append(neighbor)
+            self._set_contexts_recursively(first_parent, neighbor)
+
+    def _get_head_of_context(self, ctx_node):
+        head = None
+        for out in self.graph.context_graph.get_out_edges(ctx_node):
+            if out.label == "ctx_hd":
+                head = self.graph.get_finish_node(out)
+        return head
+
+    @staticmethod
+    def _truth_edge(truth: str) -> Optional[ContextHeadEdge]:
+        label = {"N": GraphLabels.ANTIVER, "P": GraphLabels.VER, "U": GraphLabels.AVER}.get(truth)
+        return ContextHeadEdge(label) if label else None
+
+    # -- coordination ------------------------------------------------------
+    def _integrate_disjunction(self, edge) -> None:
+        g = self.graph
+        self.disjunction = True
+        start = self.dep_graph.get_start_node(edge)
+        finish = self.dep_graph.get_end_node(edge)
+        ctx_start = self._add_self_context(start, True)
+        ctx_finish = self._add_self_context(finish, True)
+        if self.dep_graph.get_in_neighbors(start):
+            parent = self.dep_graph.get_in_neighbors(start)[0]
+            ctx_parent = self._add_self_context(parent, True)
+            g.add_context_edge(ContextHeadEdge(GraphLabels.OR), ctx_parent, ctx_start)
+            g.add_context_edge(ContextHeadEdge(GraphLabels.OR), ctx_parent, ctx_finish)
+            self.coord = True
+            self.coord_ctxs.setdefault(start, "other")
+            self.coord_ctxs.setdefault(finish, "other")
+        elif g.role_graph.get_in_neighbors(start) and g.role_graph.get_in_neighbors(finish):
+            comb = g.role_graph.get_in_neighbors(start)[0]
+            top = ContextNode(f"ctx({comb.label})", ContextNodeContent())
+            g.add_node(top)
+            g.add_context_edge(ContextHeadEdge(GraphLabels.OR), top, ctx_start)
+            start.content.context = ctx_start.label
+            g.add_context_edge(ContextHeadEdge(GraphLabels.OR), top, ctx_finish)
+            finish.content.context = ctx_finish.label
+            self.verb_coord = True
+            if self.coord_ctxs.get(start, "clausal") == "clausal":
+                self.coord_ctxs[start] = "verbal"
+            self.coord_ctxs.setdefault(finish, "verbal")
+        else:
+            top = ContextNode("top", ContextNodeContent())
+            g.add_node(top)
+            if self.verb_coord:
+                ctx_start = _first(g.context_graph.get_in_neighbors(ctx_start))
+            g.add_context_edge(ContextHeadEdge(GraphLabels.OR), top, ctx_start)
+            start.content.context = ctx_start.label
+            g.add_context_edge(ContextHeadEdge(GraphLabels.OR), top, ctx_finish)
+            finish.content.context = ctx_finish.label
+            self.clausal_coord = True
+            self.coord_ctxs.setdefault(start, "clausal")
+            self.coord_ctxs.setdefault(finish, "clausal")
+
+    def _integrate_conjunction(self, edge) -> None:
+        g = self.graph
+        start = self.dep_graph.get_start_node(edge)
+        finish = self.dep_graph.get_end_node(edge)
+        if g.role_graph.get_in_neighbors(start) and g.role_graph.get_in_neighbors(finish):
+            if not self.dep_graph.get_in_neighbors(start):
+                comb = g.role_graph.get_in_neighbors(start)[0]
+                label = f"ctx({comb.label})"
+                ctx_comb = None
+                for c in g.context_graph.get_nodes():
+                    if c.label == label:
+                        ctx_comb = c
+                if ctx_comb is None:
+                    ctx_comb = ContextNode(label, ContextNodeContent())
+                found1 = found2 = False
+                for ce in g.context_graph.get_edges():
+                    if ce.label == "ctx_hd" and ce.source_vertex_id == ctx_comb.label:
+                        if ce.dest_vertex_id == start.label:
+                            found1 = True
+                        if ce.dest_vertex_id == finish.label:
+                            found2 = True
+                if not found1:
+                    g.add_context_edge(ContextHeadEdge(GraphLabels.CONTEXT_HEAD), ctx_comb, start)
+                if not found2:
+                    g.add_context_edge(ContextHeadEdge(GraphLabels.CONTEXT_HEAD), ctx_comb, finish)
+                self.verb_coord = True
+                if self.coord_ctxs.get(start, "clausal") == "clausal":
+                    self.coord_ctxs[start] = "verbal"
+                self.coord_ctxs.setdefault(finish, "verbal")
+            else:
+                self.coord = True
+                self.coord_ctxs.setdefault(start, "other")
+                self.coord_ctxs.setdefault(finish, "other")
+        else:
+            self.clausal_coord = True
+            self.coord_ctxs.setdefault(start, "clausal")
+            self.coord_ctxs.setdefault(finish, "clausal")
+
+    def _integrate_coordinating_contexts(self) -> None:
+        for edge in self.dep_graph.get_edges():
+            if edge.label == "conj:or":
+                self._integrate_disjunction(edge)
+            elif edge.label in ("conj:and", "conj:nor"):
+                self._integrate_conjunction(edge)
+
+    def _integrate_clausal_contexts(self) -> None:
+        g = self.graph
+        for edge in g.role_graph.get_edges():
+            if edge.label in ("sem_comp", "sem_xcomp"):
+                start = g.get_start_node(edge)
+                finish = g.get_finish_node(edge)
+                if start in self.impl_ctxs:
+                    continue
+                ctx_start = self._add_self_context(start, True)
+                ctx_finish = self._add_self_context(finish, True)
+                label = start.label[:start.label.find("_")] if "_" in start.label else start.label
+                g.add_context_edge(ContextHeadEdge(label), ctx_start, ctx_finish)
+                if isinstance(finish, SkolemNode):
+                    finish.content.context = ctx_start.label
+
+    def _set_ctx_of_complement(self, child, ctx_label: str) -> None:
+        if isinstance(child, SkolemNode):
+            child.content.context = ctx_label
+        else:
+            for elem in self.graph.get_out_neighbors(child):
+                if isinstance(elem, SkolemNode):
+                    elem.content.context = ctx_label
+
+    def _integrate_implicative_contexts(self) -> None:
+        g = self.graph
+        rg = g.role_graph
+        for node in rg.get_nodes():
+            if not isinstance(node, SkolemNode):
+                continue
+            stem = node.content.stem
+            is_neg = any(e.label == "neg" for e in self.dep_graph.get_out_edges(node))
+            comple = "_n"
+            for edge in rg.get_out_edges(node):
+                if edge.label == "sem_xcomp":
+                    comple = "_to"
+                    break
+                if edge.label == "sem_comp":
+                    comple = "_that"
+                    break
+                if edge.label == "sem_obj":
+                    comple = "_other"
+            if stem + comple not in self.map_of_impl:
+                if comple != "_n":
+                    comple = "_other"
+                if stem + comple not in self.map_of_impl:
+                    continue
+            signature = self.map_of_impl[stem + comple].split("_")
+            negation = ContextNode("negation", ContextNodeContent()) if is_neg else None
+            self.impl_ctxs[node] = "impl"
+            label_edge = self._truth_edge(signature[0])
+            ctx_impl = self._add_self_context(node, True)
+            children = rg.get_out_neighbors(node)
+            found = False
+            for wanted in (("sem_comp", "sem_xcomp"), ("sem_obj",)):
+                if found:
+                    break
+                for child in children:
+                    if not isinstance(child, TermNode):
+                        continue
+                    if _first(rg.get_edges(node, child)).label not in wanted:
+                        continue
+                    ctx_child = self._add_self_context(child, True)
+                    g.add_context_edge(label_edge, ctx_impl, ctx_child)
+                    self._set_ctx_of_complement(child, ctx_impl.label)
+                    found = True
+                    if negation is not None:
+                        label_edge = self._truth_edge(signature[1])
+                        g.add_context_edge(label_edge, negation, ctx_child)
+
+    def integrate_hypothetical_contexts(self) -> None:
+        """Ported for completeness; not called by the original pipeline either."""
+        g = self.graph
+        for edge in self.dep_graph.get_edges():
+            if edge.label != "advcl:if":
+                continue
+            start = g.get_start_node(edge)
+            finish = g.get_finish_node(edge)
+            ctx_start = ctx_finish = None
+            for c in g.context_graph.get_nodes():
+                if c.label == start.content.context:
+                    ctx_start = c
+                elif c.label == finish.content.context:
+                    ctx_finish = c
+            if ctx_start is None:
+                ctx_start = self._add_self_context(start, True)
+            if ctx_finish is None:
+                ctx_finish = self._add_self_context(finish, True)
+            g.add_context_edge(ContextHeadEdge(GraphLabels.VER), ctx_finish, ctx_start)
