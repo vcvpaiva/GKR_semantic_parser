@@ -147,6 +147,8 @@ def convert_ud2(words) -> ParsedSentence:
         idx = sent_start + w.id
         by_pos[idx] = w
         lemma = w.lemma or w.text
+        if w.xpos in ("NNP", "NNPS"):
+            lemma = w.text
         if lemma == "not" and w.text.lower() == "n't":
             lemma = "not"
         toks[f"{idx}.0"] = Token(f"{idx}.0", idx, w.text, lemma, w.xpos or "", 0)
