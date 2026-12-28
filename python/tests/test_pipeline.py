@@ -23,8 +23,8 @@ def test_implicative_context(converter):
 
 
 def test_dot_and_distribution(converter):
-    g = converter.sentence_to_graph("The boy and the girl are walking.")
+    g = converter.sentence_to_graph("John or Mary will come.")
     dot = to_dot(g, "roles_ctx")
-    assert dot.startswith("digraph") and "walk_6" in dot
+    assert dot.startswith("digraph") and "come_5" in dot
     reps = DistributionMapper(g).map_ctxs_to_distr_reps()
     assert reps and all(r == sorted(r, key=lambda n: n.position) for r in reps)
