@@ -100,6 +100,24 @@ class DepGraphToSemanticGraph:
             self.graph.graph.add_node(root)
         else:
             self._children_to_sem_graph(root_key, root)
+        g = self.graph
+        heads_of_quant = []
+        for node in list(g.dependency_graph.get_nodes()):
+            stem = node.content.stem
+            if stem in ("ought", "need") and not g.get_in_edges(node):
+                for out in list(g.get_out_edges(node)):
+                    if out.label in ("xcomp", "ccomp"):
+                        g.add_dependency_edge(RoleEdge("aux"), g.get_finish_node(out), node)
+                    g.remove_dependency_edge(out)
+            elif stem == "few":
+                heads = g.get_in_neighbors(node)
+                heads_of_heads = g.get_in_neighbors(heads[0]) if heads else []
+                if heads_of_heads:
+                    heads_of_quant.append(heads_of_heads[0])
+        for head_of_head in heads_of_quant:
+            content = SkolemNodeContent(surface="not", stem="not", pos_tag="RB", part_of_speech="RB",
+                                        position=0, derived=False, skolem="not_0")
+            g.add_dependency_edge(RoleEdge("neg"), head_of_head, SkolemNode(content.skolem, content))
 
     # -- roles / contexts ------------------------------------------------------
     def integrate_roles(self) -> None:
