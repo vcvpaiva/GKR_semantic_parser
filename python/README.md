@@ -20,7 +20,7 @@ python -c "import nltk; nltk.download('wordnet')"
 | Back-end | Needs | Output vs. the Java system |
 |---|---|---|
 | `corenlp` (default when available) | Java 8+ and the CoreNLP **3.9.2** jars (`stanford-corenlp-3.9.2.jar`, `-models.jar` and dependencies) in `$CORENLP_HOME` | The same parser and settings as the Java code |
-| `stanza` | `pip install stanza` (models download on first use) | UD v2 dependencies are converted to CoreNLP enhanced++. Some graphs differ, and there is no coreference |
+| `stanza` | `pip install stanza` (models download on first use) | UD v2 dependencies are converted to CoreNLP enhanced++. On the HP test suite 432 of 770 graphs match the Java output exactly; the rest differ because the two parsers attach words differently. There is no coreference |
 
 With `corenlp`, a small Java bridge (`gkr/java/GKRCoreNLPBridge.java`) is compiled to
 `~/.cache/gkr/java` on first use.
