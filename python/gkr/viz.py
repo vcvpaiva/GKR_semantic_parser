@@ -7,7 +7,7 @@ from typing import Optional
 
 from .semantic_graph import SemanticGraph
 
-LAYER_COLORS = {"role": "black", "context": "gray45", "property": "blue", "lex": "darkgreen",
+LAYER_COLORS = {"role": "black", "context": "dimgray", "property": "blue", "lex": "darkgreen",
                 "link": "red", "dependency": "orange", "distribution": "purple"}
 VIEWS = ("all", "roles", "roles_ctx", "roles_ctx_props", "roles_coref", "context", "property",
          "lex", "link", "dependency")
