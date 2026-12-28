@@ -85,23 +85,50 @@ def _draw_matplotlib(graph: SemanticGraph, path: str, view: str) -> str:
     import networkx as nx
 
     sub = select(graph, view)
-    g = nx.MultiDiGraph()
-    for n in sub.get_nodes():
-        g.add_node(n.label)
-    labels, colors = {}, []
+    g = nx.DiGraph()
+    ids = {n: i for i, n in enumerate(sub.get_nodes())}
+    node_labels = {i: n.label for n, i in ids.items()}
+    g.add_nodes_from(ids.values())
+    edges, colors, edge_labels = [], [], {}
     for e in sub.get_edges():
-        u, v = sub.get_start_node(e).label, sub.get_end_node(e).label
+        u, v = ids[sub.get_start_node(e)], ids[sub.get_end_node(e)]
         g.add_edge(u, v)
-        labels[(u, v)] = e.label
+        edges.append((u, v))
         colors.append(LAYER_COLORS[_layer_of(graph, e)])
+        edge_labels[(u, v)] = (edge_labels[(u, v)] + ", " if (u, v) in edge_labels else "") + e.label
     plt.figure(figsize=(max(8, len(g) * 0.9), max(6, len(g) * 0.6)))
-    pos = nx.kamada_kawai_layout(g) if len(g) > 1 else nx.spring_layout(g)
-    nx.draw_networkx(g, pos, node_color="#dde8f5", node_size=1800, font_size=8, edge_color=colors,
-                     arrows=True)
-    nx.draw_networkx_edge_labels(g, pos, edge_labels=labels, font_size=7)
+    pos = _layered_layout(g)
+    nx.draw_networkx_nodes(g, pos, node_color="#dde8f5", node_size=1800)
+    nx.draw_networkx_labels(g, pos, labels=node_labels, font_size=8)
+    nx.draw_networkx_edges(g, pos, edgelist=edges, edge_color=colors, arrows=True, node_size=1800)
+    nx.draw_networkx_edge_labels(g, pos, edge_labels=edge_labels, font_size=7)
     if graph.name:
         plt.title(graph.name)
     plt.axis("off")
     plt.savefig(path, bbox_inches="tight")
     plt.close()
     return path
+
+
+def _layered_layout(g):
+    """Top-down layout: each node sits one level below its deepest parent (BFS from roots)."""
+    depth = {}
+    roots = [n for n in g.nodes if g.in_degree(n) == 0] or list(g.nodes)[:1]
+    frontier = [(r, 0) for r in roots]
+    while frontier:
+        n, d = frontier.pop(0)
+        if depth.get(n, -1) >= d or d > len(g):
+            continue
+        depth[n] = d
+        frontier += [(c, d + 1) for c in g.successors(n)]
+    for n in g.nodes:
+        depth.setdefault(n, 0)
+    levels = {}
+    for n in sorted(g.nodes):
+        levels.setdefault(depth[n], []).append(n)
+    width = max(len(v) for v in levels.values())
+    pos = {}
+    for d, nodes in levels.items():
+        for i, n in enumerate(nodes):
+            pos[n] = ((i + 0.5) * width / len(nodes), -d)
+    return pos
