@@ -46,11 +46,15 @@ class DepGraphToSemanticGraph:
     def sentence_to_graph(self, sentence: str, whole_ctx: Optional[str] = None) -> SemanticGraph:
         if whole_ctx is None:
             whole_ctx = sentence
+        return self.parse_to_graph(self.parser.parse(sentence), sentence, whole_ctx)
+
+    def parse_to_graph(self, parsed: ParsedSentence, sentence: str,
+                       whole_ctx: Optional[str] = None) -> SemanticGraph:
+        """Like :meth:`sentence_to_graph` but for an already parsed sentence."""
         if "?" in sentence:
             self.interrogative = True
         try:
-            parsed = self.parser.parse(sentence)
-            return self.get_graph(parsed, sentence, whole_ctx)
+            return self.get_graph(parsed, sentence, whole_ctx if whole_ctx is not None else sentence)
         finally:
             self.interrogative = False
 

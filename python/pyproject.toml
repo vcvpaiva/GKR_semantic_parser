@@ -25,3 +25,7 @@ packages = ["gkr"]
 
 [tool.setuptools.package-data]
 gkr = ["resources/*.txt", "java/*.java"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
