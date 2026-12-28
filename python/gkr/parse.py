@@ -115,6 +115,11 @@ class CoreNLPParser:
 _NEG = {"not", "n't", "never"}
 
 
+# CoreNLP's Morphology lemmatises object pronouns to the subject form; Stanza keeps them.
+_CORENLP_PRONOUN_LEMMAS = {"me": "I", "him": "he", "her": "she", "us": "we",
+                           "them": "they", "whom": "whom"}
+
+
 class StanzaParser:
     def __init__(self, pipeline=None, use_gpu: bool = False):
         if pipeline is None:
@@ -149,6 +154,8 @@ def convert_ud2(words) -> ParsedSentence:
         lemma = w.lemma or w.text
         if w.xpos in ("NNP", "NNPS"):
             lemma = w.text
+        if w.xpos in ("PRP", "WP") and w.text.lower() in _CORENLP_PRONOUN_LEMMAS:
+            lemma = _CORENLP_PRONOUN_LEMMAS[w.text.lower()]
         if lemma == "not" and w.text.lower() == "n't":
             lemma = "not"
         toks[f"{idx}.0"] = Token(f"{idx}.0", idx, w.text, lemma, w.xpos or "", 0)
