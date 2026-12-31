@@ -97,3 +97,14 @@ def test_exclude_adjunct(attachment):
     graph = DepGraphToSemanticGraph(mathematical=True).parse_to_graph(
         parsed, "Let G be a finite group for now.")
     assert graph.declaration.term == "finite group"
+
+
+def test_trailing_adverb_of_let():
+    from gkr.parse import DepEdge, Token
+
+    parsed = parse_let("G", "a finite group")
+    parsed.tokens["7.0"] = Token("7.0", 7, "throughout", "throughout", "RB")
+    parsed.edges.append(DepEdge("1.0", "7.0", "advmod"))
+    graph = DepGraphToSemanticGraph(mathematical=True).parse_to_graph(
+        parsed, "Let G be a finite group throughout.")
+    assert graph.declaration.term == "finite group"

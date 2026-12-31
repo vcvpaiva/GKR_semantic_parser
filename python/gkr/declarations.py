@@ -150,6 +150,12 @@ def interpret(graph: SemanticGraph, match) -> Optional[Declaration]:
     # CoreNLP sometimes attaches this temporal adjunct to the noun itself.
     if words[-2:] == ["for", "now"]:
         words = words[:-2]
+    # A trailing adverb of let is outside the noun phrase.
+    deps = graph.dependency_graph
+    adverbs = {deps.get_end_node(edge).content.position
+               for edge in deps.get_out_edges(root) if edge.label == "advmod"}
+    while words and first + len(words) - 1 in adverbs:
+        words.pop()
     span = range(first, first + len(words))
     if head.content.position not in span or not positions.issuperset(span):
         return None
