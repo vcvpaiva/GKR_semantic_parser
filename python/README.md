@@ -11,6 +11,7 @@ This port follows the 2022 upstream Java code rule by rule (`sem.graph` and `sem
 
 ```bash
 cd python
+pip install -U pip                        # editable installs need pip >= 21.3
 pip install -e ".[stanza,web]"          # core + Stanza parser + web demo
 python -c "import nltk; nltk.download('wordnet')"
 ```
