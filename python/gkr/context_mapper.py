@@ -219,11 +219,11 @@ class ContextMapper:
             stem = node.content.stem
             if stem not in self.modals or node.content.pos_tag.startswith("NN"):
                 continue
-            modal_node = self._add_self_context(node, False)
-            ins = self.dep_graph.get_in_neighbors(node)
-            if not ins:
+            aux = next((edge for edge in self.dep_graph.get_in_edges(node) if edge.label == "aux"), None)
+            if aux is None:
                 continue
-            head = ins[0]
+            modal_node = self._add_self_context(node, False)
+            head = self.dep_graph.get_start_node(aux)
             neg_modal_node = None
             for k, v in self.neg_ctxs.items():
                 if v is head:
