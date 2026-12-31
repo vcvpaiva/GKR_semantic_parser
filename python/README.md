@@ -82,3 +82,6 @@ The test suite in `tests/` replays these cases offline from stored CoreNLP parse
 ```bash
 pip install pytest && pytest
 ```
+
+Two fixtures with “He promised that he would interview a programmer” check three extra
+context edges. Python preserves the modal complement that Java drops during context repair.

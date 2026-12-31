@@ -229,7 +229,17 @@ class ContextMapper:
                 if v is head:
                     neg_modal_node = k
             if not self.neg_ctxs or neg_modal_node is None:
-                head_node = self._add_self_context(head, True)
+                # Insert the modal between an implicative and its existing complement.
+                head_node = None
+                for ctx in con.get_in_neighbors(head):
+                    for edge in list(con.get_in_edges(ctx)):
+                        parent = con.get_start_node(edge)
+                        if self._get_head_of_context(parent) in self.impl_ctxs:
+                            head_node = ctx
+                            g.remove_context_edge(edge)
+                            g.add_context_edge(ContextHeadEdge(edge.label), parent, modal_node)
+                if head_node is None:
+                    head_node = self._add_self_context(head, True)
                 g.add_context_edge(ContextHeadEdge(stem), modal_node, head_node)
                 head.content.context = head_node.label
             elif stem in ("can", "could", "may", "need", "would"):
