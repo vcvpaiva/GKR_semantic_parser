@@ -62,10 +62,11 @@ class SenseMappingsRetriever:
         self.wsd = wsd
         self.wn = _wn()
         with open(sumo_file, encoding="utf-8", errors="replace") as fh:
-            self.sumo_index: Dict[str, str] = {}
+            self.sumo_index: Dict[tuple[str, str], str] = {}
             for line in fh:
-                if line[:1].isdigit():
-                    self.sumo_index.setdefault(line[:8], line.rstrip("\n"))
+                if len(line) > 12 and line[:8].isdigit():
+                    pos = "a" if line[12] == "s" else line[12]
+                    self.sumo_index.setdefault((pos, line[:8]), line.rstrip("\n"))
         self.embedder = embedder
         self._embed_map: Dict[str, object] = {}
 
@@ -96,39 +97,39 @@ class SenseMappingsRetriever:
             rel.hyponyms = [l.name() for h in s.hyponyms() for l in h.lemmas()]
             rel.antonyms = [a.name() for a in lemma_obj.antonyms()]
             break
-        rel.super_concepts, rel.sub_concepts = self._concept_hierarchy(synset_id)
+        rel.super_concepts, rel.sub_concepts = self._concept_hierarchy(synset_id, tag)
         return rel
 
     # -- SUMO --------------------------------------------------------------
-    def _sumo_line(self, synset: str) -> str:
-        return self.sumo_index.get(synset, "")
+    def _sumo_line(self, synset: str, tag: str) -> str:
+        return self.sumo_index.get((HASH_OF_POS.get(tag), synset), "")
 
     def extract_sumo_mapping(self, synset: str, tag: str) -> str:
         if tag not in HASH_OF_POS:
             return ""
-        matched = self._sumo_line(synset)
+        matched = self._sumo_line(synset, tag)
         if "&%" in matched:
             return matched[matched.rfind("&%") + 2:]
         return ""
 
-    def _concept_hierarchy(self, synset: str):
+    def _concept_hierarchy(self, synset: str, tag: str):
         """Super/sub-concepts (direct WordNet hypernyms/hyponyms that have a SUMO mapping)
         with their depth, as computed by ``extractSUMOMappingFromSUMO``."""
         sup: Dict[str, int] = {}
         sub: Dict[str, int] = {}
-        matched = self._sumo_line(synset)
+        matched = self._sumo_line(synset, tag)
         bar = matched.find("|")
         if bar < 0:
             return sup, sub
         if "@" in matched and matched.find("@") != len(matched) - 1:
             for depth, h in enumerate(matched[matched.find("@") + 1:bar].split("@")):
                 hyper = h[:9].replace(" ", "")
-                if self._sumo_line(hyper):
+                if self._sumo_line(hyper, tag):
                     sup[hyper] = depth
         if "~" in matched:
             for depth, h in enumerate(matched[matched.find("~") + 1:bar].split("~")):
                 hypo = h[1:9]
-                if self._sumo_line(hypo):
+                if self._sumo_line(hypo, tag):
                     sub[hypo] = depth
         return sup, sub
 
