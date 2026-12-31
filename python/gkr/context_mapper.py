@@ -219,7 +219,8 @@ class ContextMapper:
             stem = node.content.stem
             if stem not in self.modals or node.content.pos_tag.startswith("NN"):
                 continue
-            aux = next((edge for edge in self.dep_graph.get_in_edges(node) if edge.label == "aux"), None)
+            aux = next((edge for edge in self.dep_graph.get_in_edges(node)
+                        if edge.label == "aux" or (edge.label == "dep" and node.content.pos_tag == "MD")), None)
             if aux is None:
                 continue
             modal_node = self._add_self_context(node, False)
