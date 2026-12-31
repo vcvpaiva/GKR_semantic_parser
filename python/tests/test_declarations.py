@@ -39,6 +39,7 @@ def parse_let(subject, complement, *, clausal=False):
 @pytest.mark.parametrize("clausal", [True, False])
 @pytest.mark.parametrize("subject, term, expected", [
     ("G and H", "groups", ("group(G)", "group(H)")),
+    ("a and b", "finite groups", ("group(a)", "finite(carrier(a))", "group(b)", "finite(carrier(b))")),
     ("G", "a matrix Lie group", ("matrix_Lie_group(G)",)),
     ("G", "a finite group", ("group(G)", "finite(carrier(G))")),
     ("X", "a finite CW complex", ("CW_complex(X)", "finite(cells(X))")),

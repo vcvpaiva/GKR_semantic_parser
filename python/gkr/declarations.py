@@ -81,7 +81,7 @@ def match_declaration(sentence: str):
 
 def _symbol_lemma(symbol: str) -> str:
     # The base GKR role mapper filters the article "a" by lemma alone.
-    return "$a$" if symbol == "a" else symbol
+    return "[a]" if symbol == "a" else symbol
 
 
 def symbol_tokens(parsed: ParsedSentence, match) -> ParsedSentence:
