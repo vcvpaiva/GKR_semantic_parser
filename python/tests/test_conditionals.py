@@ -157,3 +157,5 @@ def test_coordinated_branches_keep_separate_scopes(converter):
     con = graph.context_graph
     root, = [n for n in con.get_nodes() if not con.get_in_edges(n)]
     assert {e.label for e in con.get_out_edges(root)} == {"antecedent", "consequent"}
+    assert set(graph.role_graph.get_edges()) <= set(graph.graph.get_edges())
+    assert all(con.get_edges(n) for n in con.get_nodes())

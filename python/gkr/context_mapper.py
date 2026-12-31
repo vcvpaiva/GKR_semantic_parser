@@ -738,6 +738,12 @@ class ContextMapper:
                 self.graph.add_context_edge(ContextHeadEdge(GraphLabels.CONTEXT_HEAD), groups[members], head)
             elif len(groups) == 2 and members == combined:
                 self.graph.remove_context_node(ctx)
+                # Keep the predicate in the role and combined graphs. It has
+                # no proposition of its own in the context layer.
+                if not con.get_edges(head):
+                    con.remove_node(head)
+                if not self.graph.distr_graph.get_edges(head):
+                    self.graph.distr_graph.remove_node(head)
 
     def integrate_hypothetical_contexts(self, edge, premise_parts, conclusion_parts) -> None:
         """Represent Q if P as one implication with two scoped arguments."""
