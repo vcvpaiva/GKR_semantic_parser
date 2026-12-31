@@ -1,0 +1,2 @@
+[console_scripts]
+gkr = gkr.__main__:main

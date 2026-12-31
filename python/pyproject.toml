@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gkr"
+version = "0.1.0"
+description = "GKR semantic parser (Python port of kkalouli/GKR_semantic_parser)"
+readme = "README.md"
+requires-python = ">=3.9"
+license = {text = "Apache-2.0"}
+dependencies = ["nltk>=3.8", "networkx>=2.8", "matplotlib>=3.5"]
+
+[project.optional-dependencies]
+stanza = ["stanza>=1.5"]
+bert = ["transformers>=4.30", "torch"]
+web = ["flask>=2.2"]
+test = ["pytest"]
+
+[project.scripts]
+gkr = "gkr.__main__:main"
+
+[tool.setuptools]
+packages = ["gkr"]
+
+[tool.setuptools.package-data]
+gkr = ["resources/*.txt", "java/*.java"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

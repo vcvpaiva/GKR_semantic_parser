@@ -1,0 +1,16 @@
+nltk>=3.8
+networkx>=2.8
+matplotlib>=3.5
+
+[bert]
+transformers>=4.30
+torch
+
+[stanza]
+stanza>=1.5
+
+[test]
+pytest
+
+[web]
+flask>=2.2
