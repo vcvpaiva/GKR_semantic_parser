@@ -40,7 +40,7 @@ public class GKRCoreNLPBridge {
         String line;
         while ((line = in.readLine()) != null) {
             try {
-                Annotation doc = new Annotation(line.substring(0, line.length() - 1));
+                Annotation doc = new Annotation(line.replaceFirst("[.!?]$", ""));
                 pipeline.annotate(doc);
                 CoreMap sent = doc.get(SentencesAnnotation.class).get(0);
                 SemanticGraph g = sent.get(EnhancedPlusPlusDependenciesAnnotation.class);

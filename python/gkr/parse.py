@@ -129,7 +129,7 @@ class StanzaParser:
         self.nlp = pipeline
 
     def parse(self, sentence: str) -> ParsedSentence:
-        doc = self.nlp(sentence[:-1] if len(sentence) > 1 else sentence)
+        doc = self.nlp(sentence[:-1] if sentence.endswith((".", "?", "!")) else sentence)
         words = [w for s in doc.sentences for w in s.words]
         return convert_ud2(words)
 
