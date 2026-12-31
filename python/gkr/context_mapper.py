@@ -238,7 +238,7 @@ class ContextMapper:
                     for s_edge in con.get_edges(s_node):
                         if s_edge.label == "antiveridical":
                             head_node = con.get_end_node(s_edge)
-                            con.remove_edge(s_edge)
+                            g.remove_context_edge(s_edge)
                 g.add_context_edge(ContextHeadEdge(stem), modal_node, head_node)
                 g.add_context_edge(ContextHeadEdge(GraphLabels.ANTIVER), neg_modal_node, modal_node)
                 if head_node is not None:

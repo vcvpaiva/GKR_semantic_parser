@@ -108,6 +108,8 @@ class SemanticGraph:
             self.role_graph.remove_edge(edge)
         else:
             self._sub(sub).remove_edge(edge)
+            if sub == CONTEXT:
+                self.distr_graph.remove_edge(edge)
 
     def _remove_node(self, node, sub: str) -> None:
         self.graph.remove_node(node)
@@ -117,6 +119,8 @@ class SemanticGraph:
             self.role_graph.remove_node(node)
         else:
             self._sub(sub).remove_node(node)
+            if sub == CONTEXT:
+                self.distr_graph.remove_node(node)
 
     def _sub(self, sub: str) -> SemGraph:
         return {LEX: self.lex_graph, PROPERTY: self.property_graph, LINK: self.link_graph,
