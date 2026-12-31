@@ -79,6 +79,11 @@ def match_declaration(sentence: str):
     return match
 
 
+def _symbol_lemma(symbol: str) -> str:
+    # The base GKR role mapper filters the article "a" by lemma alone.
+    return "$a$" if symbol == "a" else symbol
+
+
 def symbol_tokens(parsed: ParsedSentence, match) -> ParsedSentence:
     """Keep formula spelling even when the parser lemmatized I as a pronoun."""
     tokens = parsed.tokens.copy()
@@ -89,7 +94,7 @@ def symbol_tokens(parsed: ParsedSentence, match) -> ParsedSentence:
         token = tokens.get(key)
         symbol = match[name].strip("$ ")
         if token and token.word.strip("$ ") == symbol:
-            tokens[key] = replace(token, word=symbol, lemma=symbol, tag="SYM")
+            tokens[key] = replace(token, word=symbol, lemma=_symbol_lemma(symbol), tag="SYM")
     return replace(parsed, tokens=tokens)
 
 
@@ -118,7 +123,7 @@ def interpret(graph: SemanticGraph, match) -> Optional[Declaration]:
             members = [e.dest_vertex_id for e in roles.get_out_edges(node)
                        if e.label == GraphLabels.IS_ELEMENT]
             bound.update(members or [node.label])
-    expected = {f"{symbol}_{index}" for symbol, index in zip(symbols, (2, 4))}
+    expected = {f"{_symbol_lemma(symbol)}_{index}" for symbol, index in zip(symbols, (2, 4))}
     if bound != expected:
         return None
 

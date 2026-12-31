@@ -45,6 +45,7 @@ def parse_let(subject, complement, *, clausal=False):
     ("X", "a locally compact space", ("space(X)", "locally_compact(X)")),
     ("G", "a finitely generated abelian group", ("group(G)", "abelian(G)", "finitely_generated(G)")),
     ("x", "a prime number", ("prime_number(x)",)),
+    ("a", "a group", ("group(a)",)),
 ])
 def test_scoped_assumptions(subject, term, expected, clausal):
     parsed = parse_let(subject, term, clausal=clausal)
