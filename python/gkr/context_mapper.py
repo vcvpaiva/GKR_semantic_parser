@@ -258,6 +258,8 @@ class ContextMapper:
     def _integrate_negative_contexts(self) -> None:
         for node in self.dep_graph.get_nodes():
             stem = node.content.stem
+            if not self.dep_graph.get_in_neighbors(node):
+                continue
             if stem in ("not", "n't", "none", "never", "neither"):
                 self._integrate_not_contexts(node)
             elif stem == "no":
@@ -267,7 +269,7 @@ class ContextMapper:
 
     def _negated_head(self, dep_head, neg_on_copula: bool, fallback):
         if dep_head.content.pos_tag not in self.verbal_forms and not neg_on_copula:
-            return _first(self.dep_graph.get_in_neighbors(dep_head))
+            return next(iter(self.dep_graph.get_in_neighbors(dep_head)), fallback)
         return fallback
 
     def _verbal_coord_ctx_head(self, dep_head, neg_node):
@@ -321,7 +323,7 @@ class ContextMapper:
         g = self.graph
         con = g.context_graph
         head = _first(self.dep_graph.get_in_neighbors(node))
-        head_of_head = _first(self.dep_graph.get_in_neighbors(head))
+        head_of_head = next(iter(self.dep_graph.get_in_neighbors(head)), head)
         kind = self.coord_ctxs.get(head_of_head)
         if kind == "verbal":
             neg_node = self._add_self_context(node, False)
