@@ -85,3 +85,20 @@ pip install pytest && pytest
 
 Two fixtures with “He promised that he would interview a programmer” check three extra
 context edges. Python preserves the modal complement that Java drops during context repair.
+
+### Mathematical declarations
+
+Enable the experimental rules with `python -m gkr --math --no-lexical 'Let $G$ be a finite group.'`
+or `make_converter(mathematical=True)`. The returned graph has a `declaration`
+attribute with a complement context label, case-sensitive symbols, term, assumptions
+and optional definition. Text output includes the reading. The assumptions are
+local to this sentence and are stored separately from role edges.
+
+For example, a finite group yields `group(G) ∧ finite(carrier(G))`, a finite CW
+complex yields `CW_complex(X) ∧ finite(cells(X))`, and “Let I be the unit interval”
+yields `I := unit_interval`. Other definite descriptions remain unresolved.
+Unknown indefinite terms are kept whole. The rules support single Latin letters
+and selected distributive pairs such as “G and H be groups”. They require matching
+role and context edges. Unsupported structures can return `declaration=None`.
+For pre-parsed input, pass one token per symbol and the original sentence to
+`DepGraphToSemanticGraph(mathematical=True).parse_to_graph(parsed, sentence)`.

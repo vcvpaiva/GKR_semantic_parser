@@ -7,7 +7,8 @@ __all__ = ["DepGraphToSemanticGraph", "SemanticGraph", "make_converter"]
 __version__ = "0.1.0"
 
 
-def make_converter(parser: str = "auto", corenlp_home=None, lexical: bool = True, wsd: str = "lesk"):
+def make_converter(parser: str = "auto", corenlp_home=None, lexical: bool = True, wsd: str = "lesk",
+                   mathematical: bool = False):
     """Builds a :class:`DepGraphToSemanticGraph`.
 
     :param parser: ``"corenlp"`` (original CoreNLP 3.9.2, needs Java and ``CORENLP_HOME``),
@@ -28,4 +29,4 @@ def make_converter(parser: str = "auto", corenlp_home=None, lexical: bool = True
     if lexical:
         from .senses import SenseMappingsRetriever
         retriever = SenseMappingsRetriever(wsd=wsd)
-    return DepGraphToSemanticGraph(p, retriever)
+    return DepGraphToSemanticGraph(p, retriever, mathematical=mathematical)

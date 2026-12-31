@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Dict, List, Optional
 
+from . import declarations
 from .graph import (GraphLabels, LexEdge, LinkEdge, PropertyEdge, RoleEdge, SemanticNode,
                     SenseNode, SenseNodeContent, SkolemNode, SkolemNodeContent, ValueNode,
                     ValueNodeContent)
@@ -30,7 +31,8 @@ class DepGraphToSemanticGraph:
         lexical graph).
     """
 
-    def __init__(self, parser=None, retriever=None):
+    def __init__(self, parser=None, retriever=None, *, mathematical=False):
+        self.mathematical = mathematical
         self.parser = parser
         self.retriever = retriever
         self.verbal_forms = list(VERBAL_FORMS)
@@ -46,7 +48,10 @@ class DepGraphToSemanticGraph:
     def sentence_to_graph(self, sentence: str, whole_ctx: Optional[str] = None) -> SemanticGraph:
         if whole_ctx is None:
             whole_ctx = sentence
-        return self.parse_to_graph(self.parser.parse(sentence), sentence, whole_ctx)
+        text = sentence
+        if self.mathematical and declarations.match_declaration(sentence):
+            text = " ".join(sentence.replace("$", "").split())
+        return self.parse_to_graph(self.parser.parse(text), sentence, whole_ctx)
 
     def parse_to_graph(self, parsed: ParsedSentence, sentence: str,
                        whole_ctx: Optional[str] = None) -> SemanticGraph:
@@ -59,6 +64,9 @@ class DepGraphToSemanticGraph:
             self.interrogative = False
 
     def get_graph(self, stan_graph: ParsedSentence, sentence: str, whole_ctx: str) -> SemanticGraph:
+        match = declarations.match_declaration(sentence) if self.mathematical else None
+        if match:
+            stan_graph = declarations.symbol_tokens(stan_graph, match)
         self.stan_graph = stan_graph
         self.graph = SemanticGraph()
         self.graph.name = sentence
@@ -66,6 +74,8 @@ class DepGraphToSemanticGraph:
         self.integrate_dependencies()
         self.integrate_roles()
         self.integrate_contexts()
+        if match:
+            self.graph.declaration = declarations.interpret(self.graph, match)
         self.integrate_properties()
         if self.retriever is not None:
             self.integrate_lexical_features(whole_ctx)

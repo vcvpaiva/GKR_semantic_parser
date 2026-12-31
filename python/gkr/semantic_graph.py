@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 from typing import Dict, List, Optional
 
+from .declarations import Declaration
 from .graph import (ContextNode, GraphLabels, LexEdge, RoleEdge, SemanticEdge, SemanticNode,
                     SemGraph, SenseNode, SkolemNode, TermNode)
 
@@ -26,6 +27,7 @@ class SemanticGraph:
         self.distr_graph = SemGraph()
         self.root_node: Optional[SemanticNode] = None
         self.name = ""
+        self.declaration: Optional[Declaration] = None
 
     # -- combined views ---------------------------------------------------
     def _union(self, *graphs: SemGraph) -> SemGraph:
@@ -345,7 +347,10 @@ class SemanticGraph:
                 out = out[:idx_after] + "\n" + to_insert + out[idx_after:]
                 inserted.append(to_insert)
         out = out[1:]
-        return self._modals_as_text(out, ctx_root) + out
+        text = self._modals_as_text(out, ctx_root) + out
+        if self.declaration:
+            text += f"\n{self.declaration}"
+        return text
 
     def __str__(self) -> str:
         return self.display_as_string()
