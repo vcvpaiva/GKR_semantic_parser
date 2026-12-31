@@ -128,3 +128,19 @@ def test_fronted_condition_keeps_independent_statement_outside(converter):
     con = graph.context_graph
     edge, = [e for e in con.get_edges() if e.label == "consequent"]
     assert con.get_end_node(edge).label == "ctx(stays_5)"
+
+
+def test_shared_modal_and_negation_scope_over_coordination(converter):
+    parsed = parse([("If", "IN"), ("it", "PRP"), ("rains", "VBZ"), ("Alice", "NNP"),
+                    ("can", "MD"), ("not", "RB"), ("stay", "VB"), ("or", "CC"),
+                    ("leave", "VB")],
+                   [(7, "advcl:if", 3), (3, "mark", 1), (3, "nsubj", 2), (7, "nsubj", 4),
+                    (7, "aux", 5), (7, "neg", 6), (7, "cc", 8), (7, "conj:or", 9)], 7)
+    graph = converter.parse_to_graph(parsed, "If it rains, Alice cannot stay or leave.")
+    con = graph.context_graph
+    edge, = [e for e in con.get_edges() if e.label == "consequent"]
+    neg = con.get_end_node(edge)
+    modal, = targets(con, neg, "antiveridical")
+    group, = targets(con, modal, "can")
+    assert {n.label for n in targets(con, group, "coord_or")} == {
+        "ctx(stay_7)", "ctx(leave_9)"}

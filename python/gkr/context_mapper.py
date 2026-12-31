@@ -685,7 +685,28 @@ class ContextMapper:
             return scope
         operator = GraphLabels.AND if parts[0].label == "conj:and" else GraphLabels.OR
         group = ContextNode(f"ctx({operator}_{index})", ContextNodeContent())
-        self.graph.add_context_edge(ContextHeadEdge(operator), group, scope)
+        deps = self.dep_graph
+        con = self.graph.context_graph
+        head = deps.get_start_node(parts[0])
+        # An auxiliary shared by the coordinated predicates scopes the group.
+        # A conjunct with its own auxiliary or subject can have separate scope.
+        shared_aux = any(e.label == "aux" and deps.get_end_node(e).content.stem in self.modals
+                         for e in deps.get_out_edges(head))
+        conjuncts = [deps.get_end_node(e) for e in parts]
+        shared_aux &= all(not self._subjects(n) - self._subjects(head)
+                          and not any(e.label.startswith("aux") for e in deps.get_out_edges(n))
+                          for n in conjuncts)
+        first = scope
+        if shared_aux:
+            wrapper = next((e for n in con.get_out_reach(scope) for e in con.get_out_edges(n)
+                            if (e.label == GraphLabels.ANTIVER or e.label in self.modals)
+                            and head in con.get_out_neighbors(con.get_end_node(e))), None)
+            if wrapper is not None:
+                parent = con.get_start_node(wrapper)
+                first = con.get_end_node(wrapper)
+                self.graph.remove_context_edge(wrapper)
+                self.graph.add_context_edge(ContextHeadEdge(wrapper.label), parent, group)
+        self.graph.add_context_edge(ContextHeadEdge(operator), group, first)
         for conjunct in parts:
             part = self._clause_scope(self.dep_graph.get_end_node(conjunct))
             self.graph.add_context_edge(ContextHeadEdge(operator), group, part)
@@ -706,7 +727,7 @@ class ContextMapper:
             if elements == members:
                 self.graph.remove_context_node(ctx)
                 self.graph.add_context_edge(ContextHeadEdge(GraphLabels.CONTEXT_HEAD), group, head)
-        return group
+        return scope if first is not scope else group
 
     def integrate_hypothetical_contexts(self, edge, premise_parts, conclusion_parts) -> None:
         """Represent Q if P as one implication with two scoped arguments."""
