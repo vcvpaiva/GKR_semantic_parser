@@ -217,7 +217,7 @@ class ContextMapper:
         con = g.context_graph
         for node in self.dep_graph.get_nodes():
             stem = node.content.stem
-            if stem not in self.modals:
+            if stem not in self.modals or node.content.pos_tag.startswith("NN"):
                 continue
             modal_node = self._add_self_context(node, False)
             ins = self.dep_graph.get_in_neighbors(node)
