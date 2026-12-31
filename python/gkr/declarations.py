@@ -146,14 +146,17 @@ def interpret(graph: SemanticGraph, match) -> Optional[Declaration]:
     # Keep only the nominal complement. Sentence-level adjuncts can follow it.
     first = 2 * len(symbols) + 2 + int(bool(match["article"]))
     positions = {node.content.position for node in graph.dependency_graph.get_out_reach(head)}
-    words = []
-    for index, word in enumerate(match["term"].split(), first):
-        if index not in positions:
-            break
-        words.append(word)
-    if head.content.position not in range(first, first + len(words)):
+    words = match["term"].split()
+    # CoreNLP sometimes attaches this temporal adjunct to the noun itself.
+    if words[-2:] == ["for", "now"]:
+        words = words[:-2]
+    span = range(first, first + len(words))
+    if head.content.position not in span or not positions.issuperset(span):
         return None
     term = " ".join(words)
+    # Only allow reviewed postnominal modifiers in simple declarations.
+    if head.content.position != span[-1] and term != "manifold with boundary":
+        return None
     if match["article"] == "the":
         name = "unit_interval" if term == "unit interval" else None
         return Declaration(scope, symbols, term, definition=name)
