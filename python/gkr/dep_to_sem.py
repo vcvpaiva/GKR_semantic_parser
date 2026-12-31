@@ -96,6 +96,24 @@ class DepGraphToSemanticGraph:
 
     def integrate_dependencies(self) -> None:
         sg = self.stan_graph
+        # CoreNLP 3.9.2 can parse “opened a can” as dobj(open, a), dep(a, can/MD).
+        # Repair this local noun phrase on a copy so callers can replay the original parse.
+        for edge in sg.edges:
+            if edge.rel != "dobj" or sg.token(edge.dep).tag != "DT":
+                continue
+            children = sg.outgoing(edge.dep)
+            if len(children) != 1 or children[0].rel != "dep":
+                continue
+            child = children[0]
+            noun = sg.token(child.dep)
+            if noun.tag == "MD" and noun.lemma == "can" and not sg.outgoing(child.dep):
+                from dataclasses import replace
+                edges = list(sg.edges)
+                edges[edges.index(edge)] = replace(edge, dep=child.dep)
+                edges[edges.index(child)] = replace(child, gov=child.dep, dep=edge.dep, rel="det")
+                tokens = {**sg.tokens, child.dep: replace(noun, tag="NN")}
+                sg = replace(sg, tokens=tokens, edges=edges)
+                self.stan_graph = sg
         root_key = sg.root
         root = self._skolem_for(sg.token(root_key))
         self.graph.root_node = root
@@ -108,7 +126,8 @@ class DepGraphToSemanticGraph:
         heads_of_quant = []
         for node in list(g.dependency_graph.get_nodes()):
             stem = node.content.stem
-            if stem in ("ought", "need") and not g.get_in_edges(node):
+            if (stem in ("ought", "need") and not g.get_in_edges(node)
+                    and any(e.label in ("xcomp", "ccomp") for e in g.get_out_edges(node))):
                 for out in list(g.get_out_edges(node)):
                     if out.label in ("xcomp", "ccomp"):
                         g.add_dependency_edge(RoleEdge("aux"), g.get_finish_node(out), node)

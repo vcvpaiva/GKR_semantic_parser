@@ -38,3 +38,8 @@ def test_lexical_graph(retriever, parses):
     g = conv.sentence_to_graph("The dog is not eating the food.")
     labels = {n.label for n in g.lex_graph.get_nodes()}
     assert "02084071" in labels or any("02084071" in l for l in labels)
+
+
+def test_sumo_offsets_are_pos_specific(retriever):
+    assert retriever.extract_sumo_mapping("00001740", "VB") == "Breathing="
+    assert retriever.extract_sumo_mapping("00001740", "JJ") == "capability="

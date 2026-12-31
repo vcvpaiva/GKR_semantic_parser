@@ -21,7 +21,9 @@ EXAMPLES = ["The boy faked the illness.", "Negotiations prevented the strike.",
 VIEWS = [("Concept graph", "roles"), ("Context graph", "context"), ("Properties graph", "property"),
          ("Lexical graph", "lex"), ("Coreference graph", "link"), ("Dependency graph", "dependency"),
          ("Concepts and contexts", "roles_ctx"), ("Concepts and coreference", "roles_coref")]
-_VALID = re.compile(r"^[\w\s,.?!\"'-]*$")
+_VALID = re.compile(r"^[\w ,.?!\"'-]*$")
+MAX_UPLOAD_BYTES = 1 << 20
+MAX_BATCH_SENTENCES = 500
 
 PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>GKR semantic parser</title>
 <style>body{font-family:Helvetica,Arial,sans-serif;margin:2em;max-width:1200px}
@@ -44,6 +46,7 @@ def create_app(converter):
     from flask import Flask, Response, render_template_string, request
 
     app = Flask(__name__)
+    app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_BYTES
     lock = threading.Lock()
 
     def render(sent=None, error=None):
@@ -87,10 +90,11 @@ def create_app(converter):
         out = io.StringIO()
         w = csv.writer(out)
         w.writerow(["sentence", "graph"])
-        for line in f.read().decode("utf-8", "replace").splitlines():
-            s = line.split("\t")[-1].strip()
-            if not s:
-                continue
+        lines = [l.split("\t")[-1].strip() for l in f.read().decode("utf-8", "replace").splitlines()]
+        lines = [l for l in lines if l]
+        if len(lines) > MAX_BATCH_SENTENCES:
+            return render(error=f"Please upload at most {MAX_BATCH_SENTENCES} sentences.")
+        for s in lines:
             with lock:
                 g = converter.sentence_to_graph(s, s)
             w.writerow([s, g.display_as_string()])

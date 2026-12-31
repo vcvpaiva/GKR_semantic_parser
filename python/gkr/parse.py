@@ -96,7 +96,7 @@ class CoreNLPParser:
 
     def parse(self, sentence: str) -> ParsedSentence:
         with self._lock:
-            self._proc.stdin.write(sentence.replace("\n", " ") + "\n")
+            self._proc.stdin.write(" ".join(sentence.splitlines()) + "\n")
             self._proc.stdin.flush()
             d = json.loads(self._proc.stdout.readline())
         if "error" in d:
@@ -129,7 +129,7 @@ class StanzaParser:
         self.nlp = pipeline
 
     def parse(self, sentence: str) -> ParsedSentence:
-        doc = self.nlp(sentence[:-1] if len(sentence) > 1 else sentence)
+        doc = self.nlp(sentence[:-1] if len(sentence) > 1 and sentence.endswith((".", "?", "!")) else sentence)
         words = [w for s in doc.sentences for w in s.words]
         return convert_ud2(words)
 

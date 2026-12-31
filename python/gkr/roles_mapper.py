@@ -31,7 +31,6 @@ class RolesMapper:
         self.graphs_to_process: List[SemGraph] = []
         self.graphs_to_add: List[SemGraph] = []
         self.comb_edges: List[SemanticEdge] = []
-        self.traversed_edges: List[SemanticEdge] = []
         self.edges_to_add: Dict[str, SemanticEdge] = {}
         self.edges_to_remove: List[SemanticEdge] = []
         self.found_subj = False
@@ -40,7 +39,13 @@ class RolesMapper:
     def integrate_all_roles(self) -> None:
         self._integrate_all_roles()
         g = self.graph
-        if (g.role_graph.is_empty() or not self.found_subj) and not self.passive_perm:
+        negative_fragment = (g.root_node.content.pos_tag.startswith("NN") and any(
+            child.content.stem == "no" for child in self.dep_graph.get_out_neighbors(g.root_node)))
+        if negative_fragment:
+            g.role_graph.add_node(g.root_node)
+            g.property_graph.add_node(g.root_node)
+            g.lex_graph.add_node(g.root_node)
+        if not negative_fragment and (g.role_graph.is_empty() or not self.found_subj) and not self.passive_perm:
             subj = SkolemNode("you_0", SkolemNodeContent(skolem="you_0", surface="you", stem="you",
                                                          pos_tag="PRP", part_of_speech="PRP"))
             top = g.root_node
@@ -61,12 +66,10 @@ class RolesMapper:
         i = 0
         while i < len(self.graphs_to_process):
             current = self.graphs_to_process[i]
-            removed = False
             for edge in current.get_edges():
-                self._check_coordination(edge)
+                self._check_coordination(edge, current)
                 if self.clausal_coord:
                     del self.graphs_to_process[i]
-                    removed = True
                     self.edges_to_add.clear()
                     break
                 start = dep_graph.get_start_node(edge)
@@ -82,16 +85,15 @@ class RolesMapper:
             self.comb_edges.clear()
             if self.clausal_coord:
                 self.graphs_to_process.extend(self.graphs_to_add)
+                self.graphs_to_add.clear()
                 self.passive = False
                 self.clausal_coord = False
                 self.verb_coord = False
                 self.coord = False
-                self.integrate_all_roles()
-                break
+                continue
             self.passive = False
             self.clausal_coord = False
-            if not removed:
-                i += 1
+            i += 1
 
     # -- "none" handling --------------------------------------------------
     def _check_for_none(self) -> None:
@@ -164,20 +166,18 @@ class RolesMapper:
                 self._integrate_basic_roles(begin, end, edge.label)
                 added_comb.append(pair)
 
-    def _create_subgraph(self, node, node_to_exclude, sub_edges: Dict, sub_nodes: Dict) -> SemGraph:
-        for sub_edge in self.graph.get_out_edges(node):
+    def _create_subgraph(self, current, node, node_to_exclude, sub_edges: Dict, sub_nodes: Dict) -> SemGraph:
+        for sub_edge in current.get_out_edges(node):
             fin = self.graph.get_finish_node(sub_edge)
-            if fin is node_to_exclude:
+            if fin is node_to_exclude or sub_edge in sub_edges:
                 continue
             sub_edges[sub_edge] = None
             sub_nodes.setdefault(self.graph.get_start_node(sub_edge), None)
             sub_nodes.setdefault(fin, None)
-            if sub_edge not in self.traversed_edges:
-                self.traversed_edges.append(sub_edge)
-                self._create_subgraph(fin, node_to_exclude, sub_edges, sub_nodes)
+            self._create_subgraph(current, fin, node_to_exclude, sub_edges, sub_nodes)
         return self.graph.get_sub_graph(list(sub_nodes), list(sub_edges))
 
-    def _check_coordination(self, edge: SemanticEdge) -> None:
+    def _check_coordination(self, edge: SemanticEdge, current: SemGraph) -> None:
         g = self.graph
         start = self.dep_graph.get_start_node(edge)
         finish = self.dep_graph.get_end_node(edge)
@@ -217,10 +217,10 @@ class RolesMapper:
         if self.verb_coord and not all(s in self.subjs_of_first_pred for s in self.subjs_of_second_pred):
             self.coord = False
             self.verb_coord = False
-            main_sub = self._create_subgraph(start, finish, {}, {})
+            main_sub = self._create_subgraph(current, start, finish, {}, {})
             self.subjs_of_first_pred.clear()
             self.subjs_of_second_pred.clear()
-            sub = self._create_subgraph(finish, start, {}, {})
+            sub = self._create_subgraph(current, finish, start, {}, {})
             self.graphs_to_add.append(main_sub)
             self.graphs_to_add.append(sub)
             self.clausal_coord = True

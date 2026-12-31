@@ -217,19 +217,30 @@ class ContextMapper:
         con = g.context_graph
         for node in self.dep_graph.get_nodes():
             stem = node.content.stem
-            if stem not in self.modals:
+            if stem not in self.modals or node.content.pos_tag.startswith("NN"):
+                continue
+            aux = next((edge for edge in self.dep_graph.get_in_edges(node)
+                        if edge.label == "aux" or (edge.label == "dep" and node.content.pos_tag == "MD")), None)
+            if aux is None:
                 continue
             modal_node = self._add_self_context(node, False)
-            ins = self.dep_graph.get_in_neighbors(node)
-            if not ins:
-                continue
-            head = ins[0]
+            head = self.dep_graph.get_start_node(aux)
             neg_modal_node = None
             for k, v in self.neg_ctxs.items():
                 if v is head:
                     neg_modal_node = k
             if not self.neg_ctxs or neg_modal_node is None:
-                head_node = self._add_self_context(head, True)
+                # Insert the modal between an implicative and its existing complement.
+                head_node = None
+                for ctx in con.get_in_neighbors(head):
+                    for edge in list(con.get_in_edges(ctx)):
+                        parent = con.get_start_node(edge)
+                        if parent.label == "negation" or self._get_head_of_context(parent) in self.impl_ctxs:
+                            head_node = ctx
+                            g.remove_context_edge(edge)
+                            g.add_context_edge(ContextHeadEdge(edge.label), parent, modal_node)
+                if head_node is None:
+                    head_node = self._add_self_context(head, True)
                 g.add_context_edge(ContextHeadEdge(stem), modal_node, head_node)
                 head.content.context = head_node.label
             elif stem in ("can", "could", "may", "need", "would"):
@@ -238,7 +249,7 @@ class ContextMapper:
                     for s_edge in con.get_edges(s_node):
                         if s_edge.label == "antiveridical":
                             head_node = con.get_end_node(s_edge)
-                            con.remove_edge(s_edge)
+                            g.remove_context_edge(s_edge)
                 g.add_context_edge(ContextHeadEdge(stem), modal_node, head_node)
                 g.add_context_edge(ContextHeadEdge(GraphLabels.ANTIVER), neg_modal_node, modal_node)
                 if head_node is not None:
@@ -258,6 +269,8 @@ class ContextMapper:
     def _integrate_negative_contexts(self) -> None:
         for node in self.dep_graph.get_nodes():
             stem = node.content.stem
+            if not self.dep_graph.get_in_neighbors(node):
+                continue
             if stem in ("not", "n't", "none", "never", "neither"):
                 self._integrate_not_contexts(node)
             elif stem == "no":
@@ -267,7 +280,7 @@ class ContextMapper:
 
     def _negated_head(self, dep_head, neg_on_copula: bool, fallback):
         if dep_head.content.pos_tag not in self.verbal_forms and not neg_on_copula:
-            return _first(self.dep_graph.get_in_neighbors(dep_head))
+            return next(iter(self.dep_graph.get_in_neighbors(dep_head)), fallback)
         return fallback
 
     def _verbal_coord_ctx_head(self, dep_head, neg_node):
@@ -321,7 +334,7 @@ class ContextMapper:
         g = self.graph
         con = g.context_graph
         head = _first(self.dep_graph.get_in_neighbors(node))
-        head_of_head = _first(self.dep_graph.get_in_neighbors(head))
+        head_of_head = next(iter(self.dep_graph.get_in_neighbors(head)), head)
         kind = self.coord_ctxs.get(head_of_head)
         if kind == "verbal":
             neg_node = self._add_self_context(node, False)
