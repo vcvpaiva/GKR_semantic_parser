@@ -96,7 +96,7 @@ class CoreNLPParser:
 
     def parse(self, sentence: str) -> ParsedSentence:
         with self._lock:
-            self._proc.stdin.write(sentence.replace("\n", " ") + "\n")
+            self._proc.stdin.write(" ".join(sentence.splitlines()) + "\n")
             self._proc.stdin.flush()
             d = json.loads(self._proc.stdout.readline())
         if "error" in d:
