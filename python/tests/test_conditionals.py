@@ -75,3 +75,16 @@ def test_embedding_takes_the_whole_implication(converter):
     premise, = targets(con, implication, "antecedent")
     assert premise.label == "ctx(not_9)"
     assert targets(con, implication, "consequent")[0].label == "ctx(inconsistent_5)"
+
+
+def test_antiveridical_embedding_is_not_local_negation(converter):
+    parsed = parse([("Alice", "NNP"), ("pretends", "VBZ"), ("if", "IN"), ("Bob", "NNP"),
+                    ("calls", "VBZ"), ("she", "PRP"), ("is", "VBZ"), ("asleep", "JJ")],
+                   [(2, "nsubj", 1), (2, "ccomp", 8), (8, "advcl:if", 5), (5, "mark", 3),
+                    (5, "nsubj", 4), (8, "nsubj", 6), (8, "cop", 7)], 2)
+    parsed.tokens["2"].lemma = "pretend"
+    graph = converter.parse_to_graph(parsed, "Alice pretends that if Bob calls, she is asleep.")
+    con = graph.context_graph
+    root, = [n for n in con.get_nodes() if not con.get_in_edges(n)]
+    implication, = targets(con, root, "antiveridical")
+    assert targets(con, implication, "consequent")[0].label == "ctx(asleep_8)"

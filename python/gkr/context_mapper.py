@@ -623,9 +623,11 @@ class ContextMapper:
             if len(parents) != 1:
                 break
             edge = parents[0]
-            if edge.label != GraphLabels.ANTIVER and edge.label not in self.modals:
+            parent = con.get_start_node(edge)
+            if edge.label not in self.modals and not (
+                    edge.label == GraphLabels.ANTIVER and parent in self.neg_ctxs):
                 break
-            ctx = con.get_start_node(edge)
+            ctx = parent
         return ctx
 
     def _conditional_edge(self):
