@@ -70,7 +70,9 @@ class ContextMapper:
         g = self.graph
         self._integrate_implicative_contexts()
         self._integrate_clausal_contexts()
-        self._integrate_coordinating_contexts()
+        conditional = self._conditional_edge()
+        premise = self.dep_graph.get_end_node(conditional) if conditional else None
+        self._integrate_coordinating_contexts(premise)
         self._integrate_negative_contexts()
         self._integrate_modal_contexts()
         if not self.coord:
@@ -89,6 +91,8 @@ class ContextMapper:
                         break
         if con.is_empty() and pred_node is not None:
             self._add_self_context(pred_node, True)
+        if conditional:
+            self.integrate_hypothetical_contexts(conditional)
         self._integrate_imperative_contexts()
         self._integrate_interrogative_contexts()
         no_of_tops = 0
@@ -529,10 +533,12 @@ class ContextMapper:
             self.coord_ctxs.setdefault(start, "clausal")
             self.coord_ctxs.setdefault(finish, "clausal")
 
-    def _integrate_coordinating_contexts(self) -> None:
+    def _integrate_coordinating_contexts(self, premise=None) -> None:
         for edge in self.dep_graph.get_edges():
             if edge.label == "conj:or":
-                self._integrate_disjunction(edge)
+                # An or inside a premise belongs under if, not under the conclusion.
+                if self.dep_graph.get_start_node(edge) is not premise:
+                    self._integrate_disjunction(edge)
             elif edge.label in ("conj:and", "conj:nor"):
                 self._integrate_conjunction(edge)
 
@@ -605,22 +611,77 @@ class ContextMapper:
                         label_edge = self._truth_edge(signature[1])
                         g.add_context_edge(label_edge, negation, ctx_child)
 
-    def integrate_hypothetical_contexts(self) -> None:
-        """Ported for completeness; not called by the original pipeline either."""
-        g = self.graph
-        for edge in self.dep_graph.get_edges():
-            if edge.label != "advcl:if":
+    def _clause_scope(self, predicate):
+        """Include local negation and modality, stopping at embedding predicates."""
+        con = self.graph.context_graph
+        ctx = next((con.get_start_node(e) for e in con.get_in_edges(predicate)
+                    if e.label == GraphLabels.CONTEXT_HEAD), None)
+        if ctx is None:
+            return self._add_self_context(predicate, True)
+        while True:
+            parents = con.get_in_edges(ctx)
+            if len(parents) != 1:
+                break
+            edge = parents[0]
+            if edge.label != GraphLabels.ANTIVER and edge.label not in self.modals:
+                break
+            ctx = con.get_start_node(edge)
+        return ctx
+
+    def _conditional_edge(self):
+        """Find a single ordinary if-clause, ignoring enhanced copies on conjuncts."""
+        deps = self.dep_graph
+        candidates = [e for e in deps.get_edges() if e.label in ("advcl:if", "advcl")]
+        if not candidates:
+            return None
+        words = {n.content.position: n.content.surface.lower() for n in deps.get_nodes()}
+        markers = [i for i, word in words.items() if word == "if"]
+        # Repeated if (including iff) needs a separate scope analysis.
+        if len(markers) > 1 or (markers and words.get(markers[0] - 1) in ("only", "even", "as")):
+            return None
+        for edge in candidates:
+            condition = deps.get_end_node(edge)
+            children = deps.get_out_edges(condition)
+            marked = any(e.label == "mark" and deps.get_end_node(e).content.stem.lower() == "if"
+                         for e in children)
+            if not marked and (markers or edge.label != "advcl:if"):
                 continue
-            start = g.get_start_node(edge)
-            finish = g.get_finish_node(edge)
-            ctx_start = ctx_finish = None
-            for c in g.context_graph.get_nodes():
-                if c.label == start.content.context:
-                    ctx_start = c
-                elif c.label == finish.content.context:
-                    ctx_finish = c
-            if ctx_start is None:
-                ctx_start = self._add_self_context(start, True)
-            if ctx_finish is None:
-                ctx_finish = self._add_self_context(finish, True)
-            g.add_context_edge(ContextHeadEdge(GraphLabels.VER), ctx_finish, ctx_start)
+            operators = {e.label for e in children if e.label.startswith("conj")}
+            if operators and operators not in ({"conj:and"}, {"conj:or"}):
+                return None
+            return edge
+        return None
+
+    def integrate_hypothetical_contexts(self, edge=None) -> None:
+        """Represent Q if P as one implication with two scoped arguments."""
+        if edge is None:
+            edge = self._conditional_edge()
+        if not edge:
+            return
+        deps = self.dep_graph
+        con = self.graph.context_graph
+        condition = deps.get_end_node(edge)
+        conclusion = self._clause_scope(deps.get_start_node(edge))
+        premise = self._clause_scope(condition)
+        if conclusion is premise:
+            return
+
+        index = condition.content.position
+        conjuncts = [e for e in deps.get_out_edges(condition) if e.label in ("conj:and", "conj:or")]
+        if conjuncts:
+            operator = GraphLabels.AND if conjuncts[0].label == "conj:and" else GraphLabels.OR
+            group = ContextNode(f"ctx({operator}_{index})", ContextNodeContent())
+            self.graph.add_context_edge(ContextHeadEdge(operator), group, premise)
+            for conjunct in conjuncts:
+                part = self._clause_scope(deps.get_end_node(conjunct))
+                self.graph.add_context_edge(ContextHeadEdge(operator), group, part)
+            premise = group
+
+        implication = ContextNode(f"ctx(if_{index})", ContextNodeContent())
+        # In "we say that Q if P", say embeds the entire implication.
+        for parent_edge in list(con.get_in_edges(conclusion)):
+            parent = con.get_start_node(parent_edge)
+            self.graph.remove_context_edge(parent_edge)
+            self.graph.add_context_edge(ContextHeadEdge(parent_edge.label), parent, implication)
+        self.graph.add_context_edge(ContextHeadEdge(GraphLabels.ANTECEDENT), implication, premise)
+        self.graph.add_context_edge(ContextHeadEdge(GraphLabels.CONSEQUENT), implication, conclusion)

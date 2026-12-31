@@ -45,6 +45,22 @@ for e in g.context_graph.get_edges():
     print(e.source_vertex_id, e.label, e.dest_vertex_id)
 ```
 
+## Conditional contexts
+
+When the dependency parse identifies an ordinary conditional clause, Python GKR
+adds an implication context with two outgoing edges. The `antecedent` edge
+points to the condition and the `consequent` edge points to the conclusion.
+For example, in “S is perfect if it is closed and contains no isolated points,”
+`coord_and` groups closedness and negated containment below the antecedent.
+The two branches express one implication. Each branch retains its own scope
+for negation and modality.
+
+The rule uses the dependency attachments, including conjunction attachments.
+It handles one ordinary *if* per sentence and leaves *only if*, *if and only if*,
+and embedded questions to separate rules. A definitional use of *if* may have
+a stronger reading in context. The graph records the forward implication.
+
+
 ## Module map
 
 | Java | Python |
