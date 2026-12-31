@@ -135,8 +135,11 @@ def interpret(graph: SemanticGraph, match) -> Optional[Declaration]:
         return None
     let_context = contexts.get_start_node(links[0])
     if not contexts.get_in_edges(let_context):
+        let_context.label = "ctx(let_1)"
+        imperative = ContextNode("ctx(imperative)", ContextNodeContent())
         graph.add_context_edge(ContextHeadEdge(GraphLabels.IMPERATIVE),
-                               ContextNode("ctx(imperative)", ContextNodeContent()), let_context)
+                               imperative, let_context)
+        imperative.label = "top"
     if not any(e.label == GraphLabels.IMPERATIVE for e in contexts.get_in_edges(let_context)):
         return None
 

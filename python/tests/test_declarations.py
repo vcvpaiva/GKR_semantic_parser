@@ -54,6 +54,8 @@ def test_scoped_assumptions(subject, term, expected, clausal):
     assert graph.declaration.assumptions == expected
     assert graph.declaration.context in {node.label for node in graph.context_graph.get_nodes()}
     assert sum(e.label == "imperative" for e in graph.context_graph.get_edges()) == 1
+    contexts = graph.context_graph
+    assert [n.label for n in contexts.get_nodes() if not contexts.get_in_edges(n)] == ["top"]
     assert parsed.token("2.0").tag == "NNS"
 
 
