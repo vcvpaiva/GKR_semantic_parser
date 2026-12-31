@@ -108,7 +108,8 @@ class DepGraphToSemanticGraph:
         heads_of_quant = []
         for node in list(g.dependency_graph.get_nodes()):
             stem = node.content.stem
-            if stem in ("ought", "need") and not g.get_in_edges(node):
+            if (stem in ("ought", "need") and not g.get_in_edges(node)
+                    and any(e.label in ("xcomp", "ccomp") for e in g.get_out_edges(node))):
                 for out in list(g.get_out_edges(node)):
                     if out.label in ("xcomp", "ccomp"):
                         g.add_dependency_edge(RoleEdge("aux"), g.get_finish_node(out), node)
