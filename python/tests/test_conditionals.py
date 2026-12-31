@@ -88,3 +88,17 @@ def test_antiveridical_embedding_is_not_local_negation(converter):
     root, = [n for n in con.get_nodes() if not con.get_in_edges(n)]
     implication, = targets(con, root, "antiveridical")
     assert targets(con, implication, "consequent")[0].label == "ctx(asleep_8)"
+
+
+def test_reduced_condition_keeps_its_negation(converter):
+    parsed = parse([("If", "IN"), ("not", "RB"), ("finite", "JJ"),
+                    ("choose", "VB"), ("a", "DT"), ("subsequence", "NN")],
+                   [(4, "advcl:if", 3), (3, "mark", 1), (3, "neg", 2),
+                    (4, "dobj", 6), (6, "det", 5)], 4)
+    graph = converter.parse_to_graph(parsed, "If not finite, choose a subsequence.")
+    con = graph.context_graph
+    antecedent, = [e for e in con.get_edges() if e.label == "antecedent"]
+    negative = con.get_end_node(antecedent)
+    assert targets(con, negative, "antiveridical")[0].label == "ctx(finite_3)"
+    consequent, = targets(con, con.get_start_node(antecedent), "consequent")
+    assert consequent.label == "ctx(choose_4)"

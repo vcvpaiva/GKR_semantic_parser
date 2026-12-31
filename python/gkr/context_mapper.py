@@ -283,6 +283,9 @@ class ContextMapper:
                 self._integrate_nobody_contexts(node)
 
     def _negated_head(self, dep_head, neg_on_copula: bool, fallback):
+        # A reduced clause such as "if not finite" has no overt copula.
+        if any(e.label == "advcl:if" for e in self.dep_graph.get_in_edges(dep_head)):
+            return fallback
         if dep_head.content.pos_tag not in self.verbal_forms and not neg_on_copula:
             return next(iter(self.dep_graph.get_in_neighbors(dep_head)), fallback)
         return fallback
