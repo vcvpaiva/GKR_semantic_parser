@@ -1,42 +1,39 @@
 package sem.mapper;
 
-import java.awt.List;
+import java.io.Serializable;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.Set;
 
-import org.jgrapht.graph.DirectedSubgraph;
-import org.jgrapht.graph.Subgraph;
-
-import semantic.graph.SemGraph;
-import semantic.graph.SemJGraphT;
-import semantic.graph.SemanticEdge;
-import semantic.graph.SemanticGraph;
-import semantic.graph.SemanticNode;
-import semantic.graph.vetypes.ContextNode;
-import semantic.graph.vetypes.ContextNodeContent;
-import semantic.graph.vetypes.GraphLabels;
-import semantic.graph.vetypes.RoleEdge;
-import semantic.graph.vetypes.RoleEdgeContent;
-import semantic.graph.vetypes.SkolemNode;
-import semantic.graph.vetypes.SkolemNodeContent;
-import semantic.graph.vetypes.TermNode;
-import semantic.graph.vetypes.TermNodeContent;
+import sem.graph.SemGraph;
+import sem.graph.SemanticEdge;
+import sem.graph.SemanticNode;
+import sem.graph.vetypes.GraphLabels;
+import sem.graph.vetypes.RoleEdge;
+import sem.graph.vetypes.RoleEdgeContent;
+import sem.graph.vetypes.SkolemNode;
+import sem.graph.vetypes.SkolemNodeContent;
+import sem.graph.vetypes.TermNode;
+import sem.graph.vetypes.TermNodeContent;
 
 
 /**
- * This class maps the roles of the graph.
- * @author kkalouli
+ * Convert dependency graph to concept graph.
+ * @author Katerina Kalouli, 2017
  *
  */
-public class RolesMapper {
-	private semantic.graph.SemanticGraph graph;
+public class RolesMapper implements Serializable {
+	/**
+	 * 
+	 */
+	private static final long serialVersionUID = 8952920085814733709L;
+	private sem.graph.SemanticGraph graph;
 	private SemGraph depGraph;
 	// will need passive for the passive graphs
 	private boolean passive;
+	private boolean passivePerm;
 	// need it for verb coordination
 	private boolean verbCoord;
 	// need it for clausal coordination
@@ -60,13 +57,17 @@ public class RolesMapper {
 	// plain edges to be added to the role graph
 	private HashMap<String,SemanticEdge> edgesToAdd;
 	private ArrayList<SemanticEdge> edgesToRemove;
+	// boolean whether there was a subj found, otherwise it's imperative and the subj has to be added
+	private boolean foundSubj;
+	private ArrayList<String> specifiers;
 	
 
 
-	public RolesMapper(semantic.graph.SemanticGraph graph,ArrayList<String> verbalForms,  ArrayList<String> nounForms ){
+	public RolesMapper(sem.graph.SemanticGraph graph,ArrayList<String> verbalForms,  ArrayList<String> nounForms ){
 		this.graph = graph;
 		this.depGraph = graph.getDependencyGraph();
 		passive = false;
+		passivePerm = false;
 		verbCoord = false;
 		clausalCoord = false;
 		coord = false;
@@ -81,6 +82,19 @@ public class RolesMapper {
 		this.edgesToAdd = new HashMap<String, SemanticEdge>();
 		this.traversedEdges = new ArrayList<SemanticEdge>();
 		this.edgesToRemove = new ArrayList<SemanticEdge>();
+		this.specifiers = new ArrayList<String>();
+		specifiers.add("a");
+		specifiers.add("an");
+		specifiers.add("the");
+		specifiers.add("many");
+		specifiers.add("few");
+		specifiers.add("much");
+		specifiers.add("little");
+		specifiers.add("most");
+		specifiers.add("some");
+		specifiers.add("several");
+		specifiers.add("all");
+		specifiers.add("every");
 		
 	}
 
@@ -118,14 +132,17 @@ public class RolesMapper {
 				integrateCoordinatingRoles(start, finish, edge, edgeLabel);
 				verbCoord = false;
 				coord = false;
-				if (edge.getLabel().contains("pass"))
+				if (edge.getLabel().contains("pass")){
 					passive = true;
+					passivePerm = true;
+				}
 			}
 			
 			// after dealing with coordination, add all the roles of the plain edges to the role graph		
 			integratePlainEdges();
 			edgesToAdd.clear();
 			combEdges.clear();
+			//graph.displayRoles();
 			//}
 			// if there is clausal coord, add the seperate sentences to the graphs and set all
 			// other variables to false. Then rerun this method for these new graphs. 
@@ -141,8 +158,10 @@ public class RolesMapper {
 			passive = false;
 			clausalCoord = false;		
 		}
-		// make sure that the role graph is non-empty in the case of an imperative with you. If empty, fill it in.
-		/*if (graph.getRoleGraph().getNodes().isEmpty()){
+		// make sure that the role graph has a subject in the case of an imperative verb .
+		// first case: role graph is completely empty (intransitive imperative)
+		// second case: only asubject is missing (transitive imperative)
+		if ((graph.getRoleGraph().getNodes().isEmpty() || foundSubj == false) && passivePerm == false){
 			RoleEdge roleEdge = new RoleEdge(GraphLabels.SUBJ, new RoleEdgeContent());
 			SkolemNodeContent subjNodeContent = new SkolemNodeContent();
 			subjNodeContent.setSurface("you");
@@ -153,14 +172,21 @@ public class RolesMapper {
 			subjNodeContent.setDerived(false);
 			subjNodeContent.setSkolem(subjNodeContent.getStem()+"_0");
 			SkolemNode subjNode = new SkolemNode(subjNodeContent.getSkolem(), subjNodeContent);
-			
-			graph.addRoleEdge(roleEdge, graph.getRootNode(), subjNode);
+			// set the top node to the root node of the graph unless the role graph os not empty
+			SemanticNode<?> topNode = graph.getRootNode();
+			// if the role graph is not empty, find what is the actual top node 
+			for (SemanticNode<?> roleN : graph.getRoleGraph().getNodes()){
+				if (graph.getRoleGraph().getInEdges(roleN).isEmpty())
+					topNode = roleN;				
+			}
+			// add the subject to the top node, whichever that is.
+			graph.addRoleEdge(roleEdge, topNode, subjNode);
 			if (graph.getRootNode() instanceof SkolemNode && subjNode instanceof SkolemNode){
 				// at this point set the contexts of all words that get involved to the role graph. the context is top at the moment 
 				((SkolemNodeContent) graph.getRootNode().getContent()).setContext("top");
 				((SkolemNodeContent) subjNode.getContent()).setContext("top");
 			}
-		}*/
+		}
 		
 		checkForMoreThanDoubleCoordination();
 		checkForNone();
@@ -242,6 +268,9 @@ public class RolesMapper {
 	private void integratePlainEdges(){
 		// list that holds all edges that have been added already
 		ArrayList<SemanticEdge> traversed = new ArrayList<SemanticEdge>();
+		// check if there are no edges at all: imperative intransitive verb
+		if (edgesToAdd.isEmpty())
+			return;
 		// go through the edges of egdesToAdd and only add those that are not contained in the combEdges and that are not already traversed
 		for (SemanticEdge edge: edgesToAdd.values()){
 			if (combEdges.contains(edge))
@@ -251,7 +280,10 @@ public class RolesMapper {
 			else if (edgesToRemove.contains(edge))
 				continue;
 			SemanticNode<?> start = depGraph.getStartNode(edge);
-			SemanticNode<?> finish = depGraph.getEndNode(edge);		
+			SemanticNode<?> finish = depGraph.getEndNode(edge);	
+			// some quantifiers are labeled as amod by stanford so make sure you dont add them to concept graph
+			if (specifiers.contains(finish.getLabel().substring(0,finish.getLabel().indexOf("_"))))
+				continue;
 			// integrate the basic roles for these edges
 			integrateBasicRoles(start,finish,edge.getLabel());
 			traversed.add(edge);
@@ -297,6 +329,8 @@ public class RolesMapper {
 			ArrayList<SemanticNode<?>> combNode = new ArrayList<SemanticNode<?>>();
 			combNode.add(begin); 
 			combNode.add(end);
+			if (specifiers.contains(finish.getLabel().substring(0,finish.getLabel().indexOf("_"))))
+				continue;
 			// only integrate the basic roles if the list does not contain the current list and the begin node is not the same as the end node
 			if (!begin.equals(end) && !addedComb.contains(combNode)){
 				integrateBasicRoles(begin,end,edge.getLabel());
@@ -316,7 +350,7 @@ public class RolesMapper {
 	 * @return
 	 */
 	private SemGraph createSubgraph(SemanticNode<?> node, SemanticNode<?> nodeToExclude, Set<SemanticEdge> listOfSubEdges, Set<SemanticNode<?>> listOfSubNodes){
-		graph.displayDependencies();
+		//graph.displayDependencies();
 		// got through all children edges of the specified node
 		for (SemanticEdge subEdge : graph.getOutEdges(node)){	
 			// if the edge finishes with the nodeToEclude, move on
@@ -330,10 +364,11 @@ public class RolesMapper {
 			if (!listOfSubNodes.contains(graph.getFinishNode(subEdge)))
 				listOfSubNodes.add(graph.getFinishNode(subEdge));
 			if (!traversedEdges.contains(subEdge)){
+				traversedEdges.add(subEdge);
 				// do the same for the finish node of the current edge (recursively so that children of children are also added)
 				createSubgraph(graph.getFinishNode(subEdge), nodeToExclude, listOfSubEdges, listOfSubNodes);
 			}
-			traversedEdges.add(subEdge);
+			//traversedEdges.add(subEdge);
 		}
 		// create the subgraph
 		return graph.getSubGraph(listOfSubNodes, listOfSubEdges);
@@ -442,7 +477,7 @@ public class RolesMapper {
 		String role = "";
 	
 		// only go here if there is coordination in the current edge 
-		if (edgeLabel.contains("conj:") ){
+		if (edgeLabel.contains("cc:") || edgeLabel.contains("conj:") ){
 			// create the combined node of the coordinated terms and the edge of one of its children
 			if (graph.getRoleGraph().getEdges(start, finish).isEmpty() ){//!graph.getRoleGraph().containsNode(start) && !graph.getRoleGraph().containsNode(finish)  ){
 				TermNode combNode = new TermNode(start+"_"+edgeLabel.substring(5)+"_"+finish, new TermNodeContent());
@@ -466,12 +501,14 @@ public class RolesMapper {
 	 * Check if there is more than double coordination.e.g There is Abrams, Browne and Chiang.
 	 */
 	private void checkForMoreThanDoubleCoordination(){
+		//graph.displayRoles();
+		//graph.displayContexts();
 		ArrayList<SemanticNode<?>> coordNodes = new ArrayList<SemanticNode<?>>();
 		ArrayList<SemanticNode<?>> termNodes = new ArrayList<SemanticNode<?>>();
 		// get through the role graph and see if there are any nodes that are coordinated 
 		for (SemanticNode<?> node : graph.getRoleGraph().getNodes()){
 			ArrayList<SemanticEdge> isElementEdges = new ArrayList<SemanticEdge>();
-			for (SemanticEdge edge : graph.getInEdges(node)){
+			for (SemanticEdge edge : graph.getOutEdges(node)){
 				if (edge.getLabel().equals("is_element") && graph.getStartNode(edge) instanceof TermNode){				
 					isElementEdges.add(edge);
 				}
@@ -487,9 +524,13 @@ public class RolesMapper {
 				}
 			}
 		}
+		// termNodes.size() == 1 to ensure it is really more than double coordination
+		// if it only double do not do anything further
+		if (termNodes.size() == 1 )
+			return;
 		String label = "";
 		String ele = "";
-		ArrayList<SemanticEdge> inEdges = new ArrayList<SemanticEdge>();
+		ArrayList<SemanticEdge> outEdges = new ArrayList<SemanticEdge>();
 		for (SemanticNode<?> node : termNodes){
 			String name = node.getLabel();
 			String[] partsOfName = name.split("_(?=(and|or))");
@@ -498,26 +539,39 @@ public class RolesMapper {
 			ele = partsOfName[1].substring(0,partsOfName[1].indexOf("_"));
 			label += "_"+ele+"_";
 			label += partsOfName[1].substring(partsOfName[1].indexOf("_")+1);
-			if (!inEdges.containsAll(graph.getRoleGraph().getInEdges(node)))
-				inEdges.addAll(graph.getRoleGraph().getInEdges(node));
+			// get all children of the combined node to add them to the bigger combined node
+			for (SemanticEdge edge : graph.getRoleGraph().getEdges(node)){
+				if (!outEdges.contains(edge)){
+					outEdges.add(edge);
+				}
+			}
 		}
 		TermNode combNode = new TermNode(label, new TermNodeContent());
-		
-		for (SemanticEdge ed : inEdges){
+		ArrayList<SemanticNode<?>> combNodesToRemoveAfterAddingChildren = new ArrayList<SemanticNode<?>>();
+		for (SemanticEdge ed : outEdges){
 			SemanticNode<?> start = graph.getStartNode(ed);
 			SemanticNode<?> finish = graph.getFinishNode(ed);
 			RoleEdge roleEdge = new RoleEdge(ed.getLabel(), new RoleEdgeContent());
-			graph.addRoleEdge(roleEdge, start, combNode);
-			graph.removeRoleNode(finish);
-		}
-		
-		String role = GraphLabels.IS_ELEMENT;
-		for (SemanticNode<?> node : coordNodes){
-			if (graph.getRoleGraph().getEdges(combNode, node).isEmpty() ){
-				RoleEdge combEdge = new RoleEdge(role, new RoleEdgeContent());
-				graph.addRoleEdge(combEdge, combNode, node);
+			// only add the children of the combined nodes once 
+			boolean found = false;
+			for (SemanticEdge edge: graph.getRoleGraph().getEdges()){
+				if ( (edge.getLabel().equals(roleEdge.getLabel()) && edge.getDestVertexId().equals(finish.getLabel()) && edge.getSourceVertexId().equals(combNode.getLabel())) 
+						|| (edge.getLabel().equals(roleEdge.getLabel()) && edge.getDestVertexId().equals(combNode.getLabel()) && edge.getSourceVertexId().equals(start.getLabel())) ){
+					found = true;
+				}				
 			}
-		}		
+			if (found == false && start instanceof SkolemNode && finish instanceof TermNode)
+				graph.addRoleEdge(roleEdge, start, combNode);
+			if (found == false && start instanceof TermNode && finish instanceof SkolemNode)
+				graph.addRoleEdge(roleEdge, combNode, finish); 
+			if (!combNodesToRemoveAfterAddingChildren.contains(start) && !(start instanceof SkolemNode))
+				combNodesToRemoveAfterAddingChildren.add(start);	
+			//graph.displayRoles();
+		}
+		// remove all double-combined nodes since they have been replaced by the third-combined 
+		for (SemanticNode<?> node : combNodesToRemoveAfterAddingChildren){
+			graph.removeRoleNode(node);
+		}
 	}
 
 	/**
@@ -541,55 +595,59 @@ public class RolesMapper {
 		break;
 		// only add it when the verb coord is false; when true, it will be added later
 		case "nsubj" : role = GraphLabels.SUBJ;
+			foundSubj = true;
 		break;
 		case "auxpass" : passive = true;
 		break;
-		// only add it when the verb coord is false; when true, it will be added later
 		case "nsubjpass" : role = GraphLabels.OBJ;
 		passive = true;
+		foundSubj = true;
 		break;
 		case "nsubjpass:xsubj" : role = GraphLabels.OBJ;
 		passive = true;
+		foundSubj = true;
 		break;
-		// only add it when the verb coord is false; when true, it will be added later
 		case "csubj" : role = GraphLabels.SUBJ;
+		foundSubj = true;
 		break;
-		// only add it when the verb coord is false; when true, it will be added later
 		case "csubjpass" : role = GraphLabels.OBJ;	
 		passive = true;
+		foundSubj = true;
 		break;
 		case "nmod:agent" : if (passive == true){ 
 			role = GraphLabels.SUBJ;
+			foundSubj = true;
 		}	
 		break;
 		case "nmod:by" : if (passive == true){ 
 			role = GraphLabels.SUBJ;
+			foundSubj = true;
 		}	
 		break;
-		// only add it when the verb coord is false; when true, it will be added later
-		case "nsubj:xsubj": role = GraphLabels.SUBJ;
+		case "nmod:than" : role = GraphLabels.NMOD_COMP;
 		break;
-		case "amod": boolean found = false;
-		// if the word is already included in the property graph as a specifier (e.g. many, few, etc) dont add it here again
-			for (SemanticEdge out : graph.getPropertyGraph().getOutEdges(start)){
-							if (out.getLabel().equals("specifier") && finish.getLabel().contains(out.getDestVertexId())){
-								found = true;						
-							}
-					}
-			if (found == false)
-				role = GraphLabels.AMOD;
+		case "nsubj:xsubj": role = GraphLabels.SUBJ;
+		foundSubj = true;
+		break;
+		case "amod": role = GraphLabels.AMOD;
 		break;
 		case "advmod": role = GraphLabels.AMOD;
 		break;
+		//case "advcl:if": role = GraphLabels.RESTRICTION;
+		//break;
 		case "acl:relcl": role = GraphLabels.RESTRICTION;
 		break;
-		case "compound":role = GraphLabels.RESTRICTION;
+		case "compound":role = GraphLabels.COMPOUND;
 		break;
-		case "appos":role = GraphLabels.RESTRICTION;
+		//case "mwe":role = GraphLabels.COMPOUND;
+		//break;
+		case "dep": role = GraphLabels.MOD;
 		break;
-		case "case" : if (passive == false){
-			role = GraphLabels.PMOD;
-			}
+		// dont know yet if they should be in there, appos is treated in the DepGraphToSemGraph as part of the LinkGraph
+		/*case "appos":role = GraphLabels.RESTRICTION;
+		break;*/
+		//case "obl:to" : role = GraphLabels.PMOD;
+		//break;
 		}
 		// nmod can have difefrent subtypes, therefore it is put here and not within the switch 
 		if (role.equals("") && edgeLabel.contains("nmod")){
@@ -598,7 +656,9 @@ public class RolesMapper {
 			role = GraphLabels.NMOD;	
 		}  else if (role.equals("") && edgeLabel.contains("advcl")){
 			role = GraphLabels.AMOD;	
-		}
+		} else if (role.equals("") && edgeLabel.contains("appos")){
+			role = GraphLabels.NMOD;	
+		} 
 		
 		// if the role is not empty, create the edge for this role and set the contexts
 		if (!role.equals("")){

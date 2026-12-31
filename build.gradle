@@ -1,4 +1,4 @@
-subprojects {
+allprojects {
     apply plugin: 'java'
     apply plugin: 'eclipse'
  
@@ -7,14 +7,7 @@ subprojects {
         jcenter()
         maven {
         url "https://mvnrepository.com/artifact/"
+   		}
     }
-    }
-    
-    
-    dependencies {
-    implementation 'com.google.guava:guava:21.0'
-}
-
-
-
+ 
 }
