@@ -16,6 +16,9 @@ from typing import Dict, Iterable, List, Optional, Set, Tuple
 class GraphLabels:
     CONTEXT_HEAD = "ctx_hd"
     OR = "coord_or"
+    AND = "coord_and"
+    ANTECEDENT = "antecedent"
+    CONSEQUENT = "consequent"
     VER = "veridical"
     ANTIVER = "antiveridical"
     AVER = "averidical"
@@ -27,7 +30,8 @@ class GraphLabels:
     SHOULD = "should"
     OUGHT = "ought"
     NEED = "need"
-    contextEdgeLabels = {CONTEXT_HEAD, OR, IMPERATIVE, INTERROGATIVE, MUST, MAY, MIGHT,
+    contextEdgeLabels = {CONTEXT_HEAD, OR, AND, ANTECEDENT, CONSEQUENT,
+                         IMPERATIVE, INTERROGATIVE, MUST, MAY, MIGHT,
                          SHOULD, OUGHT, NEED, VER, ANTIVER, AVER}
 
     PRONOUN_RESOLUTION = "prounoun_res"

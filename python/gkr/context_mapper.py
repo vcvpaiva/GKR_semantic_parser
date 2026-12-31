@@ -70,7 +70,9 @@ class ContextMapper:
         g = self.graph
         self._integrate_implicative_contexts()
         self._integrate_clausal_contexts()
-        self._integrate_coordinating_contexts()
+        conditional = self._conditional_edge()
+        premise_parts, conclusion_parts = self._conditional_coordination(conditional)
+        self._integrate_coordinating_contexts(premise_parts + conclusion_parts)
         self._integrate_negative_contexts()
         self._integrate_modal_contexts()
         if not self.coord:
@@ -89,6 +91,8 @@ class ContextMapper:
                         break
         if con.is_empty() and pred_node is not None:
             self._add_self_context(pred_node, True)
+        if conditional:
+            self.integrate_hypothetical_contexts(conditional, premise_parts, conclusion_parts)
         self._integrate_imperative_contexts()
         self._integrate_interrogative_contexts()
         no_of_tops = 0
@@ -279,6 +283,9 @@ class ContextMapper:
                 self._integrate_nobody_contexts(node)
 
     def _negated_head(self, dep_head, neg_on_copula: bool, fallback):
+        # A reduced clause such as "if not finite" has no overt copula.
+        if any(e.label == "advcl:if" for e in self.dep_graph.get_in_edges(dep_head)):
+            return fallback
         if dep_head.content.pos_tag not in self.verbal_forms and not neg_on_copula:
             return next(iter(self.dep_graph.get_in_neighbors(dep_head)), fallback)
         return fallback
@@ -529,8 +536,10 @@ class ContextMapper:
             self.coord_ctxs.setdefault(start, "clausal")
             self.coord_ctxs.setdefault(finish, "clausal")
 
-    def _integrate_coordinating_contexts(self) -> None:
+    def _integrate_coordinating_contexts(self, scoped_edges=()) -> None:
         for edge in self.dep_graph.get_edges():
+            if edge in scoped_edges:
+                continue
             if edge.label == "conj:or":
                 self._integrate_disjunction(edge)
             elif edge.label in ("conj:and", "conj:nor"):
@@ -605,22 +614,156 @@ class ContextMapper:
                         label_edge = self._truth_edge(signature[1])
                         g.add_context_edge(label_edge, negation, ctx_child)
 
-    def integrate_hypothetical_contexts(self) -> None:
-        """Ported for completeness; not called by the original pipeline either."""
-        g = self.graph
-        for edge in self.dep_graph.get_edges():
-            if edge.label != "advcl:if":
+    def _clause_scope(self, predicate):
+        """Include local negation and modality, stopping at embedding predicates."""
+        con = self.graph.context_graph
+        ctx = next((con.get_start_node(e) for e in con.get_in_edges(predicate)
+                    if e.label == GraphLabels.CONTEXT_HEAD), None)
+        if ctx is None:
+            return self._add_self_context(predicate, True)
+        while True:
+            parents = con.get_in_edges(ctx)
+            if len(parents) != 1:
+                break
+            edge = parents[0]
+            parent = con.get_start_node(edge)
+            if edge.label not in self.modals and not (
+                    edge.label == GraphLabels.ANTIVER and parent in self.neg_ctxs):
+                break
+            ctx = parent
+        return ctx
+
+    def _conditional_edge(self):
+        """Find a single ordinary if-clause, ignoring enhanced copies on conjuncts."""
+        deps = self.dep_graph
+        candidates = [e for e in deps.get_edges() if e.label in ("advcl:if", "advcl")]
+        if not candidates:
+            return None
+        words = {n.content.position: n.content.surface.lower() for n in deps.get_nodes()}
+        markers = [i for i, word in words.items() if word == "if"]
+        # Repeated if (including iff) needs a separate scope analysis.
+        if len(markers) > 1 or (markers and words.get(markers[0] - 1) in ("only", "even", "as")):
+            return None
+        for edge in candidates:
+            condition = deps.get_end_node(edge)
+            children = deps.get_out_edges(condition)
+            marked = any(e.label == "mark" and deps.get_end_node(e).content.stem.lower() == "if"
+                         for e in children)
+            if not marked and (markers or edge.label != "advcl:if"):
                 continue
-            start = g.get_start_node(edge)
-            finish = g.get_finish_node(edge)
-            ctx_start = ctx_finish = None
-            for c in g.context_graph.get_nodes():
-                if c.label == start.content.context:
-                    ctx_start = c
-                elif c.label == finish.content.context:
-                    ctx_finish = c
-            if ctx_start is None:
-                ctx_start = self._add_self_context(start, True)
-            if ctx_finish is None:
-                ctx_finish = self._add_self_context(finish, True)
-            g.add_context_edge(ContextHeadEdge(GraphLabels.VER), ctx_finish, ctx_start)
+            operators = {e.label for e in children if e.label.startswith("conj")}
+            if operators and operators not in ({"conj:and"}, {"conj:or"}):
+                return None
+            return edge
+        return None
+
+    def _conditional_coordination(self, edge):
+        if edge is None:
+            return [], []
+        deps = self.dep_graph
+        premise = deps.get_end_node(edge)
+        conclusion = deps.get_start_node(edge)
+        premise_parts = [e for e in deps.get_out_edges(premise)
+                         if e.label in ("conj:and", "conj:or")]
+        conclusion_parts = []
+        if premise.content.position < conclusion.content.position:
+            # A fronted if-clause can scope over a coordinated conclusion.
+            subjects = self._subjects(conclusion)
+            parts = [e for e in deps.get_out_edges(conclusion)
+                     if e.label.startswith("conj")
+                     and self._subjects(deps.get_end_node(e)) <= subjects]
+            if parts and {e.label for e in parts} in ({"conj:and"}, {"conj:or"}):
+                conclusion_parts = parts
+        return premise_parts, conclusion_parts
+
+    def _subjects(self, predicate):
+        return {self.dep_graph.get_end_node(e) for e in self.dep_graph.get_out_edges(predicate)
+                if e.label.startswith(("nsubj", "csubj"))}
+
+    def _coordinate_clause(self, scope, parts, index):
+        if not parts:
+            return scope
+        operator = GraphLabels.AND if parts[0].label == "conj:and" else GraphLabels.OR
+        group = ContextNode(f"ctx({operator}_{index})", ContextNodeContent())
+        deps = self.dep_graph
+        con = self.graph.context_graph
+        head = deps.get_start_node(parts[0])
+        # An auxiliary shared by the coordinated predicates scopes the group.
+        # A conjunct with its own auxiliary or subject can have separate scope.
+        shared_aux = any(e.label == "aux" and deps.get_end_node(e).content.stem in self.modals
+                         for e in deps.get_out_edges(head))
+        conjuncts = [deps.get_end_node(e) for e in parts]
+        shared_aux &= all(not self._subjects(n) - self._subjects(head)
+                          and not any(e.label.startswith("aux") for e in deps.get_out_edges(n))
+                          for n in conjuncts)
+        first = scope
+        if shared_aux:
+            wrapper = next((e for n in con.get_out_reach(scope) for e in con.get_out_edges(n)
+                            if (e.label == GraphLabels.ANTIVER or e.label in self.modals)
+                            and head in con.get_out_neighbors(con.get_end_node(e))), None)
+            if wrapper is not None:
+                parent = con.get_start_node(wrapper)
+                first = con.get_end_node(wrapper)
+                self.graph.remove_context_edge(wrapper)
+                self.graph.add_context_edge(ContextHeadEdge(wrapper.label), parent, group)
+        self.graph.add_context_edge(ContextHeadEdge(operator), group, first)
+        for conjunct in parts:
+            part = self._clause_scope(self.dep_graph.get_end_node(conjunct))
+            self.graph.add_context_edge(ContextHeadEdge(operator), group, part)
+
+        return scope if first is not scope else group
+
+    def _scope_combined_heads(self, premise_parts, conclusion_parts, premise, conclusion):
+        """Keep synthetic role heads from asserting the two branches together."""
+        con = self.graph.context_graph
+        roles = self.graph.role_graph
+        groups = {}
+        for parts, scope in ((premise_parts, premise), (conclusion_parts, conclusion)):
+            if parts:
+                members = {self.dep_graph.get_start_node(parts[0])}
+                members.update(self.dep_graph.get_end_node(e) for e in parts)
+                groups[frozenset(members)] = scope
+        if not groups:
+            return
+        combined = frozenset().union(*groups)
+        for ctx in list(con.get_nodes()):
+            edges = con.get_out_edges(ctx)
+            if con.get_in_edges(ctx) or len(edges) != 1 or edges[0].label != GraphLabels.CONTEXT_HEAD:
+                continue
+            head = con.get_end_node(edges[0])
+            members = frozenset(roles.get_end_node(e) for e in roles.get_out_edges(head)
+                                if e.label == GraphLabels.IS_ELEMENT)
+            if members in groups:
+                self.graph.remove_context_node(ctx)
+                self.graph.add_context_edge(ContextHeadEdge(GraphLabels.CONTEXT_HEAD), groups[members], head)
+            elif len(groups) == 2 and members == combined:
+                self.graph.remove_context_node(ctx)
+                # Keep the predicate in the role and combined graphs. It has
+                # no proposition of its own in the context layer.
+                if not con.get_edges(head):
+                    con.remove_node(head)
+                if not self.graph.distr_graph.get_edges(head):
+                    self.graph.distr_graph.remove_node(head)
+
+    def integrate_hypothetical_contexts(self, edge, premise_parts, conclusion_parts) -> None:
+        """Represent Q if P as one implication with two scoped arguments."""
+        deps = self.dep_graph
+        con = self.graph.context_graph
+        condition = deps.get_end_node(edge)
+        result = deps.get_start_node(edge)
+        conclusion = self._clause_scope(result)
+        premise = self._clause_scope(condition)
+        if conclusion is premise:
+            return
+
+        implication = ContextNode(f"ctx(if_{condition.content.position})", ContextNodeContent())
+        # In "we say that Q if P", say embeds the entire implication.
+        for parent_edge in list(con.get_in_edges(conclusion)):
+            parent = con.get_start_node(parent_edge)
+            self.graph.remove_context_edge(parent_edge)
+            self.graph.add_context_edge(ContextHeadEdge(parent_edge.label), parent, implication)
+        premise = self._coordinate_clause(premise, premise_parts, condition.content.position)
+        conclusion = self._coordinate_clause(conclusion, conclusion_parts, result.content.position)
+        self._scope_combined_heads(premise_parts, conclusion_parts, premise, conclusion)
+        self.graph.add_context_edge(ContextHeadEdge(GraphLabels.ANTECEDENT), implication, premise)
+        self.graph.add_context_edge(ContextHeadEdge(GraphLabels.CONSEQUENT), implication, conclusion)
