@@ -668,10 +668,17 @@ class ContextMapper:
         conclusion_parts = []
         if premise.content.position < conclusion.content.position:
             # A fronted if-clause can scope over a coordinated conclusion.
-            parts = [e for e in deps.get_out_edges(conclusion) if e.label.startswith("conj")]
+            subjects = self._subjects(conclusion)
+            parts = [e for e in deps.get_out_edges(conclusion)
+                     if e.label.startswith("conj")
+                     and self._subjects(deps.get_end_node(e)) <= subjects]
             if parts and {e.label for e in parts} in ({"conj:and"}, {"conj:or"}):
                 conclusion_parts = parts
         return premise_parts, conclusion_parts
+
+    def _subjects(self, predicate):
+        return {self.dep_graph.get_end_node(e) for e in self.dep_graph.get_out_edges(predicate)
+                if e.label.startswith(("nsubj", "csubj"))}
 
     def _coordinate_clause(self, scope, parts, index):
         if not parts:

@@ -116,3 +116,15 @@ def test_fronted_condition_scopes_over_coordinated_conclusion(converter):
     assert {n.label for n in targets(con, conclusion, "coord_or")} == {
         "ctx(stays_5)", "ctx(leaves_7)"}
     assert len(con.get_out_edges(root)) == 2
+
+
+def test_fronted_condition_keeps_independent_statement_outside(converter):
+    parsed = parse([("If", "IN"), ("it", "PRP"), ("rains", "VBZ"), ("Alice", "NNP"),
+                    ("stays", "VBZ"), ("and", "CC"), ("Bob", "NNP"), ("leaves", "VBZ"),
+                    ("regardless", "RB")],
+                   [(5, "advcl:if", 3), (3, "mark", 1), (3, "nsubj", 2), (5, "nsubj", 4),
+                    (5, "cc", 6), (5, "conj:and", 8), (8, "nsubj", 7), (8, "advmod", 9)], 5)
+    graph = converter.parse_to_graph(parsed, "If it rains, Alice stays and Bob leaves regardless.")
+    con = graph.context_graph
+    edge, = [e for e in con.get_edges() if e.label == "consequent"]
+    assert con.get_end_node(edge).label == "ctx(stays_5)"
