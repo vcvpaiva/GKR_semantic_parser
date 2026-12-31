@@ -28,3 +28,16 @@ def test_dot_and_distribution(converter):
     assert dot.startswith("digraph") and "come_5" in dot
     reps = DistributionMapper(g).map_ctxs_to_distr_reps()
     assert reps and all(r == sorted(r, key=lambda n: n.position) for r in reps)
+
+
+def test_noun_can(converter):
+    from gkr.parse import DepEdge, ParsedSentence, Token
+    tokens = {str(i): Token(str(i), i, word, lemma, tag) for i, (word, lemma, tag) in enumerate([
+        ("I", "I", "PRP"), ("opened", "open", "VBD"), ("a", "a", "DT"), ("can", "can", "MD")
+    ], 1)}
+    parsed = ParsedSentence(tokens, [DepEdge("2", "1", "nsubj"), DepEdge("2", "3", "dobj"),
+                                     DepEdge("3", "4", "dep")], "2")
+    graph = converter.parse_to_graph(parsed, "I opened a can")
+    assert all(e.label != "can" for e in graph.context_graph.get_edges())
+    assert any(e.label == "sem_obj" and e.dest_vertex_id == "can_4" for e in graph.role_graph.get_edges())
+    assert parsed.token("4").tag == "MD"
