@@ -71,8 +71,8 @@ class ContextMapper:
         self._integrate_implicative_contexts()
         self._integrate_clausal_contexts()
         conditional = self._conditional_edge()
-        premise = self.dep_graph.get_end_node(conditional) if conditional else None
-        self._integrate_coordinating_contexts(premise)
+        premise_parts, conclusion_parts = self._conditional_coordination(conditional)
+        self._integrate_coordinating_contexts(premise_parts + conclusion_parts)
         self._integrate_negative_contexts()
         self._integrate_modal_contexts()
         if not self.coord:
@@ -92,7 +92,7 @@ class ContextMapper:
         if con.is_empty() and pred_node is not None:
             self._add_self_context(pred_node, True)
         if conditional:
-            self.integrate_hypothetical_contexts(conditional)
+            self.integrate_hypothetical_contexts(conditional, premise_parts, conclusion_parts)
         self._integrate_imperative_contexts()
         self._integrate_interrogative_contexts()
         no_of_tops = 0
@@ -536,12 +536,12 @@ class ContextMapper:
             self.coord_ctxs.setdefault(start, "clausal")
             self.coord_ctxs.setdefault(finish, "clausal")
 
-    def _integrate_coordinating_contexts(self, premise=None) -> None:
+    def _integrate_coordinating_contexts(self, scoped_edges=()) -> None:
         for edge in self.dep_graph.get_edges():
+            if edge in scoped_edges:
+                continue
             if edge.label == "conj:or":
-                # An or inside a premise belongs under if, not under the conclusion.
-                if self.dep_graph.get_start_node(edge) is not premise:
-                    self._integrate_disjunction(edge)
+                self._integrate_disjunction(edge)
             elif edge.label in ("conj:and", "conj:nor"):
                 self._integrate_conjunction(edge)
 
@@ -657,36 +657,51 @@ class ContextMapper:
             return edge
         return None
 
-    def integrate_hypothetical_contexts(self, edge=None) -> None:
-        """Represent Q if P as one implication with two scoped arguments."""
+    def _conditional_coordination(self, edge):
         if edge is None:
-            edge = self._conditional_edge()
-        if not edge:
-            return
+            return [], []
+        deps = self.dep_graph
+        premise = deps.get_end_node(edge)
+        conclusion = deps.get_start_node(edge)
+        premise_parts = [e for e in deps.get_out_edges(premise)
+                         if e.label in ("conj:and", "conj:or")]
+        conclusion_parts = []
+        if premise.content.position < conclusion.content.position:
+            # A fronted if-clause can scope over a coordinated conclusion.
+            parts = [e for e in deps.get_out_edges(conclusion) if e.label.startswith("conj")]
+            if parts and {e.label for e in parts} in ({"conj:and"}, {"conj:or"}):
+                conclusion_parts = parts
+        return premise_parts, conclusion_parts
+
+    def _coordinate_clause(self, scope, parts, index):
+        if not parts:
+            return scope
+        operator = GraphLabels.AND if parts[0].label == "conj:and" else GraphLabels.OR
+        group = ContextNode(f"ctx({operator}_{index})", ContextNodeContent())
+        self.graph.add_context_edge(ContextHeadEdge(operator), group, scope)
+        for conjunct in parts:
+            part = self._clause_scope(self.dep_graph.get_end_node(conjunct))
+            self.graph.add_context_edge(ContextHeadEdge(operator), group, part)
+        return group
+
+    def integrate_hypothetical_contexts(self, edge, premise_parts, conclusion_parts) -> None:
+        """Represent Q if P as one implication with two scoped arguments."""
         deps = self.dep_graph
         con = self.graph.context_graph
         condition = deps.get_end_node(edge)
-        conclusion = self._clause_scope(deps.get_start_node(edge))
+        result = deps.get_start_node(edge)
+        conclusion = self._clause_scope(result)
         premise = self._clause_scope(condition)
         if conclusion is premise:
             return
 
-        index = condition.content.position
-        conjuncts = [e for e in deps.get_out_edges(condition) if e.label in ("conj:and", "conj:or")]
-        if conjuncts:
-            operator = GraphLabels.AND if conjuncts[0].label == "conj:and" else GraphLabels.OR
-            group = ContextNode(f"ctx({operator}_{index})", ContextNodeContent())
-            self.graph.add_context_edge(ContextHeadEdge(operator), group, premise)
-            for conjunct in conjuncts:
-                part = self._clause_scope(deps.get_end_node(conjunct))
-                self.graph.add_context_edge(ContextHeadEdge(operator), group, part)
-            premise = group
-
-        implication = ContextNode(f"ctx(if_{index})", ContextNodeContent())
+        implication = ContextNode(f"ctx(if_{condition.content.position})", ContextNodeContent())
         # In "we say that Q if P", say embeds the entire implication.
         for parent_edge in list(con.get_in_edges(conclusion)):
             parent = con.get_start_node(parent_edge)
             self.graph.remove_context_edge(parent_edge)
             self.graph.add_context_edge(ContextHeadEdge(parent_edge.label), parent, implication)
+        premise = self._coordinate_clause(premise, premise_parts, condition.content.position)
+        conclusion = self._coordinate_clause(conclusion, conclusion_parts, result.content.position)
         self.graph.add_context_edge(ContextHeadEdge(GraphLabels.ANTECEDENT), implication, premise)
         self.graph.add_context_edge(ContextHeadEdge(GraphLabels.CONSEQUENT), implication, conclusion)

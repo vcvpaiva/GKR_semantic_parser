@@ -102,3 +102,17 @@ def test_reduced_condition_keeps_its_negation(converter):
     assert targets(con, negative, "antiveridical")[0].label == "ctx(finite_3)"
     consequent, = targets(con, con.get_start_node(antecedent), "consequent")
     assert consequent.label == "ctx(choose_4)"
+
+
+def test_fronted_condition_scopes_over_coordinated_conclusion(converter):
+    parsed = parse([("If", "IN"), ("it", "PRP"), ("rains", "VBZ"), ("Alice", "NNP"),
+                    ("stays", "VBZ"), ("or", "CC"), ("leaves", "VBZ")],
+                   [(5, "advcl:if", 3), (3, "mark", 1), (3, "nsubj", 2), (5, "nsubj", 4),
+                    (5, "cc", 6), (5, "conj:or", 7), (7, "nsubj", 4), (7, "advcl:if", 3)], 5)
+    graph = converter.parse_to_graph(parsed, "If it rains, Alice stays or leaves.")
+    con = graph.context_graph
+    root, = [n for n in con.get_nodes() if not con.get_in_edges(n)]
+    conclusion, = targets(con, root, "consequent")
+    assert {n.label for n in targets(con, conclusion, "coord_or")} == {
+        "ctx(stays_5)", "ctx(leaves_7)"}
+    assert len(con.get_out_edges(root)) == 2
