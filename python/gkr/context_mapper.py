@@ -711,23 +711,33 @@ class ContextMapper:
             part = self._clause_scope(self.dep_graph.get_end_node(conjunct))
             self.graph.add_context_edge(ContextHeadEdge(operator), group, part)
 
-        # The role mapper can also make a combined predicate. Keep any
-        # stand-alone head for that predicate in the same scoped group.
+        return scope if first is not scope else group
+
+    def _scope_combined_heads(self, premise_parts, conclusion_parts, premise, conclusion):
+        """Keep synthetic role heads from asserting the two branches together."""
         con = self.graph.context_graph
         roles = self.graph.role_graph
-        members = {self.dep_graph.get_start_node(parts[0])}
-        members.update(self.dep_graph.get_end_node(e) for e in parts)
+        groups = {}
+        for parts, scope in ((premise_parts, premise), (conclusion_parts, conclusion)):
+            if parts:
+                members = {self.dep_graph.get_start_node(parts[0])}
+                members.update(self.dep_graph.get_end_node(e) for e in parts)
+                groups[frozenset(members)] = scope
+        if not groups:
+            return
+        combined = frozenset().union(*groups)
         for ctx in list(con.get_nodes()):
             edges = con.get_out_edges(ctx)
             if con.get_in_edges(ctx) or len(edges) != 1 or edges[0].label != GraphLabels.CONTEXT_HEAD:
                 continue
             head = con.get_end_node(edges[0])
-            elements = {roles.get_end_node(e) for e in roles.get_out_edges(head)
-                        if e.label == GraphLabels.IS_ELEMENT}
-            if elements == members:
+            members = frozenset(roles.get_end_node(e) for e in roles.get_out_edges(head)
+                                if e.label == GraphLabels.IS_ELEMENT)
+            if members in groups:
                 self.graph.remove_context_node(ctx)
-                self.graph.add_context_edge(ContextHeadEdge(GraphLabels.CONTEXT_HEAD), group, head)
-        return scope if first is not scope else group
+                self.graph.add_context_edge(ContextHeadEdge(GraphLabels.CONTEXT_HEAD), groups[members], head)
+            elif len(groups) == 2 and members == combined:
+                self.graph.remove_context_node(ctx)
 
     def integrate_hypothetical_contexts(self, edge, premise_parts, conclusion_parts) -> None:
         """Represent Q if P as one implication with two scoped arguments."""
@@ -748,5 +758,6 @@ class ContextMapper:
             self.graph.add_context_edge(ContextHeadEdge(parent_edge.label), parent, implication)
         premise = self._coordinate_clause(premise, premise_parts, condition.content.position)
         conclusion = self._coordinate_clause(conclusion, conclusion_parts, result.content.position)
+        self._scope_combined_heads(premise_parts, conclusion_parts, premise, conclusion)
         self.graph.add_context_edge(ContextHeadEdge(GraphLabels.ANTECEDENT), implication, premise)
         self.graph.add_context_edge(ContextHeadEdge(GraphLabels.CONSEQUENT), implication, conclusion)

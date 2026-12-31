@@ -144,3 +144,16 @@ def test_shared_modal_and_negation_scope_over_coordination(converter):
     group, = targets(con, modal, "can")
     assert {n.label for n in targets(con, group, "coord_or")} == {
         "ctx(stay_7)", "ctx(leave_9)"}
+
+
+def test_coordinated_branches_keep_separate_scopes(converter):
+    parsed = parse([("If", "IN"), ("Alice", "NNP"), ("falls", "VBZ"), ("or", "CC"),
+                    ("faints", "VBZ"), ("she", "PRP"), ("needs", "VBZ"), ("and", "CC"),
+                    ("requests", "VBZ"), ("help", "NN")],
+                   [(7, "advcl:if", 3), (3, "mark", 1), (3, "nsubj", 2), (3, "cc", 4),
+                    (3, "conj:or", 5), (5, "nsubj", 2), (7, "nsubj", 6), (7, "cc", 8),
+                    (7, "conj:and", 9), (9, "nsubj", 6), (9, "dobj", 10)], 7)
+    graph = converter.parse_to_graph(parsed, "If Alice falls or faints, she needs and requests help.")
+    con = graph.context_graph
+    root, = [n for n in con.get_nodes() if not con.get_in_edges(n)]
+    assert {e.label for e in con.get_out_edges(root)} == {"antecedent", "consequent"}
