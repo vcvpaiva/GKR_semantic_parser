@@ -682,6 +682,23 @@ class ContextMapper:
         for conjunct in parts:
             part = self._clause_scope(self.dep_graph.get_end_node(conjunct))
             self.graph.add_context_edge(ContextHeadEdge(operator), group, part)
+
+        # The role mapper can also make a combined predicate. Keep any
+        # stand-alone head for that predicate in the same scoped group.
+        con = self.graph.context_graph
+        roles = self.graph.role_graph
+        members = {self.dep_graph.get_start_node(parts[0])}
+        members.update(self.dep_graph.get_end_node(e) for e in parts)
+        for ctx in list(con.get_nodes()):
+            edges = con.get_out_edges(ctx)
+            if con.get_in_edges(ctx) or len(edges) != 1 or edges[0].label != GraphLabels.CONTEXT_HEAD:
+                continue
+            head = con.get_end_node(edges[0])
+            elements = {roles.get_end_node(e) for e in roles.get_out_edges(head)
+                        if e.label == GraphLabels.IS_ELEMENT}
+            if elements == members:
+                self.graph.remove_context_node(ctx)
+                self.graph.add_context_edge(ContextHeadEdge(GraphLabels.CONTEXT_HEAD), group, head)
         return group
 
     def integrate_hypothetical_contexts(self, edge, premise_parts, conclusion_parts) -> None:
