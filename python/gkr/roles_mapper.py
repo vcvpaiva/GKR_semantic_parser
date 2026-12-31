@@ -41,6 +41,10 @@ class RolesMapper:
         g = self.graph
         negative_fragment = (g.root_node.content.pos_tag.startswith("NN") and any(
             child.content.stem == "no" for child in self.dep_graph.get_out_neighbors(g.root_node)))
+        if negative_fragment:
+            g.role_graph.add_node(g.root_node)
+            g.property_graph.add_node(g.root_node)
+            g.lex_graph.add_node(g.root_node)
         if not negative_fragment and (g.role_graph.is_empty() or not self.found_subj) and not self.passive_perm:
             subj = SkolemNode("you_0", SkolemNodeContent(skolem="you_0", surface="you", stem="you",
                                                          pos_tag="PRP", part_of_speech="PRP"))
