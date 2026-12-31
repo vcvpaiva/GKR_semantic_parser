@@ -235,7 +235,7 @@ class ContextMapper:
                 for ctx in con.get_in_neighbors(head):
                     for edge in list(con.get_in_edges(ctx)):
                         parent = con.get_start_node(edge)
-                        if self._get_head_of_context(parent) in self.impl_ctxs:
+                        if parent.label == "negation" or self._get_head_of_context(parent) in self.impl_ctxs:
                             head_node = ctx
                             g.remove_context_edge(edge)
                             g.add_context_edge(ContextHeadEdge(edge.label), parent, modal_node)
