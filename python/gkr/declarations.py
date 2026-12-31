@@ -143,11 +143,23 @@ def interpret(graph: SemanticGraph, match) -> Optional[Declaration]:
     if not any(e.label == GraphLabels.IMPERATIVE for e in contexts.get_in_edges(let_context)):
         return None
 
-    term = match["term"]
+    # Keep only the nominal complement. Sentence-level adjuncts can follow it.
+    first = 2 * len(symbols) + 2 + int(bool(match["article"]))
+    positions = {node.content.position for node in graph.dependency_graph.get_out_reach(head)}
+    words = []
+    for index, word in enumerate(match["term"].split(), first):
+        if index not in positions:
+            break
+        words.append(word)
+    if head.content.position not in range(first, first + len(words)):
+        return None
+    term = " ".join(words)
     if match["article"] == "the":
         name = "unit_interval" if term == "unit interval" else None
         return Declaration(scope, symbols, term, definition=name)
     if len(symbols) == 2:
+        if term not in _PLURALS:
+            return None
         term = _PLURALS[term]
     templates = _READINGS.get(term, (term.replace(" ", "_") + "({x})",))
     facts = tuple(template.format(x=s) for s in symbols for template in templates)

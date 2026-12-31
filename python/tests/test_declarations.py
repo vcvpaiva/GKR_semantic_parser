@@ -83,3 +83,15 @@ def test_opt_in_and_scope_guards():
     assert converter.parse_to_graph(parsed, "Let H be a group.").declaration is None
     pair = parse_let("G and H", "isomorphic")
     assert converter.parse_to_graph(pair, "Let G and H be isomorphic.").declaration is None
+
+
+def test_exclude_adjunct_of_let():
+    from gkr.parse import DepEdge, Token
+
+    parsed = parse_let("G", "a finite group")
+    parsed.tokens["7.0"] = Token("7.0", 7, "for", "for", "IN")
+    parsed.tokens["8.0"] = Token("8.0", 8, "now", "now", "RB")
+    parsed.edges.extend([DepEdge("1.0", "8.0", "nmod:for"), DepEdge("8.0", "7.0", "case")])
+    graph = DepGraphToSemanticGraph(mathematical=True).parse_to_graph(
+        parsed, "Let G be a finite group for now.")
+    assert graph.declaration.term == "finite group"
