@@ -8,6 +8,7 @@ def test_implicatives_resource():
     impl = load_implicatives()
     assert impl["manage_to"] == "P_N"
     assert impl["forget_to"] == "N_P"
+    assert impl["pretend_other"] == "U_U"
 
 
 def test_negation_context(converter):
