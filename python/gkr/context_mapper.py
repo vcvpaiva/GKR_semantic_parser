@@ -592,7 +592,9 @@ class ContextMapper:
                 if stem + comple not in self.map_of_impl:
                     continue
             signature = self.map_of_impl[stem + comple].split("_")
-            negation = ContextNode("negation", ContextNodeContent()) if is_neg else None
+            # Negating pretend scopes over the pretense alone.
+            negation = (ContextNode("negation", ContextNodeContent())
+                        if is_neg and stem != "pretend" else None)
             self.impl_ctxs[node] = "impl"
             label_edge = self._truth_edge(signature[0])
             ctx_impl = self._add_self_context(node, True)

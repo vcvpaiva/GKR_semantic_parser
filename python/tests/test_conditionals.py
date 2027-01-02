@@ -77,17 +77,64 @@ def test_embedding_takes_the_whole_implication(converter):
     assert targets(con, implication, "consequent")[0].label == "ctx(inconsistent_5)"
 
 
-def test_antiveridical_embedding_is_not_local_negation(converter):
+@pytest.mark.parametrize("verb, relation", [("make-believe", "antiveridical"),
+                                            ("pretend", "averidical")])
+def test_embedding_scopes_over_conditional(converter, verb, relation):
     parsed = parse([("Alice", "NNP"), ("pretends", "VBZ"), ("if", "IN"), ("Bob", "NNP"),
                     ("calls", "VBZ"), ("she", "PRP"), ("is", "VBZ"), ("asleep", "JJ")],
                    [(2, "nsubj", 1), (2, "ccomp", 8), (8, "advcl:if", 5), (5, "mark", 3),
                     (5, "nsubj", 4), (8, "nsubj", 6), (8, "cop", 7)], 2)
-    parsed.tokens["2"].lemma = "pretend"
+    parsed.tokens["2"].lemma = verb
     graph = converter.parse_to_graph(parsed, "Alice pretends that if Bob calls, she is asleep.")
     con = graph.context_graph
     root, = [n for n in con.get_nodes() if not con.get_in_edges(n)]
-    implication, = targets(con, root, "antiveridical")
+    implication, = targets(con, root, relation)
+    assert targets(con, implication, "antecedent")[0].label == "ctx(calls_5)"
     assert targets(con, implication, "consequent")[0].label == "ctx(asleep_8)"
+
+
+@pytest.mark.parametrize("negated", [False, True])
+def test_pretend_keeps_complement_truth_open(converter, negated):
+    if negated:
+        words = [("Alice", "NNP"), ("does", "VBZ"), ("not", "RB"), ("pretend", "VB")]
+        edges = [(4, "aux", 2), (4, "neg", 3)]
+    else:
+        words = [("Alice", "NNP"), ("pretends", "VBZ")]
+        edges = []
+    verb = len(words)
+    words.extend([("that", "IN"), ("she", "PRP"), ("is", "VBZ"), ("asleep", "JJ")])
+    head = len(words)
+    edges.extend([(verb, "nsubj", 1), (verb, "ccomp", head), (head, "mark", head - 3),
+                  (head, "nsubj", head - 2), (head, "cop", head - 1)])
+    parsed = parse(words, edges, verb)
+    parsed.tokens[str(verb)].lemma = "pretend"
+    graph = converter.parse_to_graph(parsed, " ".join(word for word, tag in words) + ".")
+    contexts = graph.context_graph
+    complement, = [n for n in contexts.get_nodes() if n.label == f"ctx(asleep_{head})"]
+    embedding, = contexts.get_in_edges(complement)
+    assert embedding.label == "averidical"
+    pretend_context = contexts.get_start_node(embedding)
+    assert pretend_context.label == ("ctx(pretend_4)" if negated else "top")
+    if negated:
+        negation, = contexts.get_in_edges(pretend_context)
+        assert negation.label == "antiveridical"
+
+
+def test_pretend_as_conclusion_does_not_embed_condition(converter):
+    parsed = parse([("If", "IN"), ("Bob", "NNP"), ("calls", "VBZ"), ("Alice", "NNP"),
+                    ("pretends", "VBZ"), ("that", "IN"), ("she", "PRP"), ("is", "VBZ"),
+                    ("asleep", "JJ")],
+                   [(5, "advcl:if", 3), (3, "mark", 1), (3, "nsubj", 2),
+                    (5, "nsubj", 4), (5, "ccomp", 9), (9, "mark", 6),
+                    (9, "nsubj", 7), (9, "cop", 8)], 5)
+    parsed.tokens["5"].lemma = "pretend"
+    graph = converter.parse_to_graph(parsed, "If Bob calls, Alice pretends that she is asleep.")
+    con = graph.context_graph
+    root, = [n for n in con.get_nodes() if not con.get_in_edges(n)]
+    assert targets(con, root, "antecedent")[0].label == "ctx(calls_3)"
+    pretend, = targets(con, root, "consequent")
+    assert pretend.label == "ctx(pretend_5)"
+    assert targets(con, pretend, "averidical")[0].label == "ctx(asleep_9)"
 
 
 def test_reduced_condition_keeps_its_negation(converter):
